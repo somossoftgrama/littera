@@ -1,0 +1,15 @@
+# Linux link settings for size. `lld` is required (Ubuntu: apt-get install lld).
+# force-unwind-tables=no drops the unwind tables of our crates; the ones from
+# the precompiled std are removed after linking by scripts/build-release.sh.
+# The machine outliner is an LLVM AArch64 pass that folds repeated instruction
+# sequences; it shaves ~30 KB on aarch64 and is ignored on x86_64.
+
+[target.aarch64-unknown-linux-gnu]
+rustflags = [
+    "-C", "force-unwind-tables=no",
+    "-C", "link-arg=-fuse-ld=lld",
+    "-C", "llvm-args=-enable-machine-outliner=always",
+]
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "force-unwind-tables=no", "-C", "link-arg=-fuse-ld=lld"]

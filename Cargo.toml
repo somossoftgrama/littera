@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/littera-vt",
+    "crates/littera-pty",
+    "crates/littera-dump",
+    "crates/littera-input",
+    "crates/littera-config",
+    "crates/littera-select",
+    "crates/littera-render",
+    "crates/littera-app",
+    "crates/littera-vi",
+    "crates/littera-hints",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["littera contributors"]
+
+[workspace.dependencies]
+littera-vt = { path = "crates/littera-vt" }
+littera-pty = { path = "crates/littera-pty" }
+littera-input = { path = "crates/littera-input" }
+littera-config = { path = "crates/littera-config" }
+littera-select = { path = "crates/littera-select" }
+littera-render = { path = "crates/littera-render" }
+littera-vi = { path = "crates/littera-vi" }
+littera-hints = { path = "crates/littera-hints" }
+vte = "0.15"
+unicode-width = "0.2"
+portable-pty = "0.9"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "1"
+png = "0.18"
+flate2 = "1"
+crc32fast = "1"
+arboard = { version = "3", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

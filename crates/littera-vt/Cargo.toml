@@ -1,0 +1,8 @@
+[package]
+name = "littera-vt"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+unicode-width = "0.2.3"
+vte = "0.15.0"

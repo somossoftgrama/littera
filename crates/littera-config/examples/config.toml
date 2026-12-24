@@ -1,0 +1,124 @@
+# Archivo de ejemplo de la configuración de littera.
+#
+# Todas las claves son opcionales: si faltan, se usan los valores por defecto.
+# Las claves desconocidas no impiden el arranque; se ignoran y se registra un
+# aviso. Los colores se escriben como "#rrggbb" o en forma corta "#rgb".
+
+# Claves de la raíz del archivo (van antes de cualquier sección).
+
+# Líneas de historial por terminal. Rango válido: 0 a 1000000.
+scrollback = 10000
+# Comando del shell. Si se omite, se usa el shell por defecto de la plataforma.
+shell = "/bin/sh"
+# Valor de la variable TERM que se anuncia al proceso hijo.
+term = "xterm-256color"
+# Política de OSC 52, la secuencia que escribe o lee el portapapeles:
+# "only_copy" permite copiar y bloquea pegar, "disabled" ignora la secuencia y
+# "copy_paste" permite ambas operaciones. Un valor distinto genera un aviso y se
+# usa "only_copy".
+osc52 = "only_copy"
+# Pide confirmación antes de cerrar una ventana con procesos en marcha.
+confirm_exit = false
+# Redimensiona la ventana en pasos de una celda completa.
+resize_increments = true
+# Activa el modo vi para moverse por el historial y la pantalla.
+vi = true
+# Archivos de configuración adicionales que se cargan antes de este archivo,
+# en orden; los siguientes sobrescriben a los anteriores y este archivo se
+# aplica al final. Las rutas relativas se resuelven desde el directorio del
+# archivo que importa y "~/" se expande al directorio personal. Un archivo
+# inexistente genera un aviso. Ejemplos:
+# import = ["~/comun.toml", "perfil-local.toml"]
+
+[font]
+# Familias de respaldo en orden de preferencia. Una lista vacía usa la fuente
+# monoespaciada del sistema.
+family = ["JetBrains Mono", "DejaVu Sans Mono", "monospace"]
+# Tamaño de la fuente en píxeles lógicos. Rango válido: 4 a 64.
+size = 14.0
+# Multiplicador sobre la altura natural de la línea. Rango válido: 1.0 a 3.0.
+line_height = 1.25
+# Activa las ligaduras tipográficas si la fuente las ofrece.
+ligatures = false
+# Separación extra alrededor de cada celda, en píxeles lógicos. Rango válido:
+# -50 a 50. Los valores fuera de rango se ajustan con un aviso.
+offset_x = 0.0
+offset_y = 0.0
+# Desplazamiento del glifo dentro de su celda, en píxeles lógicos. Rango
+# válido: -50 a 50.
+glyph_offset_x = 0.0
+glyph_offset_y = 0.0
+# Dibuja la negrita con el color brillante de la paleta.
+bold_bright = false
+
+[colors]
+# Color del texto y del fondo de la terminal.
+foreground = "#d8d8d8"
+background = "#141416"
+# Color del cursor.
+cursor = "#ffffff"
+# Color de fondo de la selección de texto.
+selection = "#3a4a6a"
+# Paleta opcional de exactamente 16 colores: los 8 colores normales y luego
+# los 8 brillantes. Si la lista no tiene 16 entradas, se ignora con un aviso.
+palette = [
+  "#000000", "#cd0000", "#00cd00", "#cdcd00",
+  "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5",
+  "#7f7f7f", "#ff0000", "#00ff00", "#ffff00",
+  "#5c5cff", "#ff00ff", "#00ffff", "#ffffff",
+]
+
+[window]
+# Margen interior de la ventana en píxeles lógicos. Los valores negativos se
+# ajustan a cero con un aviso.
+padding_x = 8.0
+padding_y = 8.0
+# Título inicial de la ventana. La terminal lo reemplaza cuando el programa
+# hijo cambia el título.
+title = "littera"
+# Opacidad del fondo. Rango válido: 0.1 a 1.0.
+opacity = 1.0
+
+[cursor]
+# Forma del cursor: "block", "bar" o "underline".
+style = "block"
+# Hace parpadear el cursor.
+blink = false
+
+[bell]
+# Comando que se ejecuta cuando suena la campana. Si se omite, no se ejecuta
+# ningún programa.
+# command = "notify-send littera campana"
+# Duración del destello visual en milisegundos. Rango válido: 0 a 5000. El
+# valor 0 desactiva el destello.
+duration_ms = 0
+# Color del destello visual. Debe ser un color hexadecimal "#rrggbb" o "#rgb".
+color = "#ffffff"
+
+[mouse]
+# Oculta el puntero mientras se escribe y lo muestra al mover el mouse.
+hide_when_typing = false
+# Líneas que se desplazan por cada muesca de la rueda. Rango válido: 1 a 20.
+scroll_multiplier = 3
+
+[selection]
+# Copia la selección al portapapeles apenas se termina de marcar.
+save_to_clipboard = false
+# Caracteres que separan palabras al hacer doble clic.
+semantic_escape_chars = ",|`\\\"' ()[]{}<>\\t"
+
+[hints]
+# Muestra etiquetas de teclado sobre URLs, rutas y hashes.
+enabled = true
+# Letras que se usan para las etiquetas. No puede estar vacía ni repetir
+# caracteres; si lo está, se usa el valor por defecto con un aviso.
+alphabet = "jfkdlsahgurieowpq"
+
+[keys]
+# Pares de acción = "combinación de teclas". Las acciones se interpretan en la
+# capa de la aplicación; aquí quedan cargadas como una lista de pares.
+# Los modos se anteponen al comienzo, separados por "|" y ":" antes de la
+# combinación: "Vi|~Search:Ctrl+Shift+F". Los modos disponibles son Vi, Search
+# y Hints, y el prefijo "~" niega el modo.
+new_tab = "Ctrl+Shift+T"
+close_tab = "Ctrl+Shift+W"

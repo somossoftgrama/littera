@@ -1,0 +1,40 @@
+[package]
+name = "littera-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "littera"
+path = "src/main.rs"
+
+[features]
+default = ["wayland"]
+# Native Wayland on Linux. Build with --no-default-features to drop the Wayland
+# client stack (~250 KB smaller); X11 still works under XWayland.
+wayland = ["winit/wayland", "winit/wayland-dlopen"]
+
+[dependencies]
+littera-vt = { workspace = true }
+littera-pty = { workspace = true }
+littera-input = { workspace = true }
+littera-config = { workspace = true }
+littera-select = { workspace = true }
+littera-render = { workspace = true }
+littera-vi = { workspace = true }
+littera-hints = { workspace = true }
+winit = { workspace = true, features = ["x11"] }
+wgpu = { workspace = true }
+pollster = { workspace = true }
+flate2 = { workspace = true }
+crc32fast = { workspace = true }
+arboard = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { workspace = true, features = ["vulkan"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { workspace = true, features = ["dx12", "gles"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { workspace = true, features = ["metal"] }

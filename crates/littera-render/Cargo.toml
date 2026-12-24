@@ -1,0 +1,25 @@
+[package]
+name = "littera-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+littera-vt = { workspace = true }
+littera-select = { workspace = true }
+wgpu = { workspace = true }
+cosmic-text = { workspace = true }
+bytemuck = { workspace = true }
+pollster = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { workspace = true, features = ["vulkan"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { workspace = true, features = ["dx12", "gles"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { workspace = true, features = ["metal"] }
+
+[dev-dependencies]
+png = { workspace = true }

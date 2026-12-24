@@ -1,0 +1,13 @@
+[package]
+name = "littera-dump"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "vt-dump"
+path = "src/main.rs"
+
+[dependencies]
+littera-vt = { workspace = true }
+littera-pty = { path = "../littera-pty" }

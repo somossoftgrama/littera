@@ -3,9 +3,16 @@
 Terminal emulator written in Rust: multi-platform, low footprint, and only the
 features a power user actually uses.
 
-Status: **phase 1 usable** (window, GPU renderer, pty, keyboard, selection,
-clipboard, tabs model, reflow on resize, offscreen screenshots, CI). See
-[docs/plan.md](docs/plan.md) for what is left for phase 2.
+Status: **0.1.0** — phases 0-2 complete: window, GPU renderer, pty, keyboard,
+selection, clipboard, tabs, scrollback with search, vi mode, hints, box-drawing
+geometry, config hot reload. See [docs/plan.md](docs/plan.md) for the backlog and
+[RELEASE_NOTES.md](RELEASE_NOTES.md) for the release summary.
+
+## Download
+
+Prebuilt binaries for Linux (x86_64, aarch64) and Windows (x86_64) are on the
+[releases page](../../releases). Linux needs glibc 2.39 or newer; Windows needs
+DX12 or Vulkan.
 
 ## Layout
 
@@ -16,6 +23,8 @@ clipboard, tabs model, reflow on resize, offscreen screenshots, CI). See
 | `crates/littera-input` | Key and mouse encoding: legacy, app cursor keys, kitty keyboard, SGR/X10 mouse. |
 | `crates/littera-config` | TOML config with defaults, warnings for unknown keys, clamping, hex colors. |
 | `crates/littera-select` | Selection model (linear, block, word, line) and scrollback search. |
+| `crates/littera-vi` | Vi mode state machine: motions, selections, search, open URL. |
+| `crates/littera-hints` | Keyboard hints: URLs, paths, hashes and IPv4 in the visible rows. |
 | `crates/littera-render` | wgpu renderer: cosmic-text shaping, R8 glyph atlas, quads, cursor, selection. |
 | `crates/littera-app` | winit window, event loop, tabs, clipboard, `--screenshot` and `--window-smoke`. |
 | `crates/littera-dump` | `vt-dump`: runs a command in a pty (or replays bytes) and prints the screen. |
@@ -35,14 +44,29 @@ bash scripts/build-release.sh -p littera-app --no-default-features   # 3.75 MB, 
 Config lives in `$LITTERA_CONFIG`, `$XDG_CONFIG_HOME/littera/config.toml` or
 `~/.config/littera/config.toml` (see `crates/littera-config/examples/config.toml`).
 
-Keys: `Ctrl+Shift+C` copy, `Ctrl+Shift+V` paste, `Ctrl+Shift+T` new tab,
-`Ctrl+Shift+W` close tab, `Ctrl+PageUp/PageDown` switch tabs, mouse drag to
-select (double click word, triple click line, Alt+drag block).
+Default keys (all rebindable in `[keys]`):
+
+| Action | Keys |
+|---|---|
+| New tab, close tab | `Ctrl+Shift+T`, `Ctrl+Shift+W` |
+| Switch tabs | `Ctrl+PageUp`, `Ctrl+PageDown` |
+| Copy, paste | `Ctrl+Shift+C`, `Ctrl+Shift+V` |
+| Search forward, backward | `Ctrl+Shift+F`, `Ctrl+Shift+B` |
+| Scroll page, half page, top, bottom | `Shift+PageUp/Down`, `Ctrl+Shift+PageUp/Down`, `Ctrl+Shift+Home/End` |
+| Previous, next prompt (OSC 133) | `Ctrl+Shift+Up`, `Ctrl+Shift+Down` |
+| Font size, reset | `Ctrl+=`, `Ctrl+-`, `Ctrl+0` |
+| Vi mode, hints | `Ctrl+Shift+Space`, `Ctrl+Shift+O` |
+| Rename tab, move tab | `F2`, `Ctrl+Shift+Alt+Left/Right` |
+| Clear scrollback, fullscreen, quit | `Ctrl+Shift+K`, `F11`, `Ctrl+Shift+Q` |
+
+Mouse: drag to select, double click for a word, triple click for a line,
+Alt+drag for a block, Ctrl+click to open a hyperlink, wheel to scroll (Shift+wheel
+always scrolls, even when the app captures the mouse).
 
 ## Verification
 
 ```sh
-cargo test --workspace              # 234 tests
+cargo test --workspace              # 462 tests
 ./scripts/difftest.sh               # 25 cases compared against tmux capture-pane
 ./scripts/screenshot.sh             # offscreen PNG via llvmpipe (no display)
 ./scripts/window-smoke.sh           # real window under xvfb-run
@@ -99,8 +123,10 @@ have no client-side title bar unless the compositor draws one.
 - X11 needs `libxkbcommon-x11` (winit requirement). Installed on the VPS.
 - GPU-less machines work through Mesa lavapipe (Vulkan software): set
   `WGPU_BACKEND=vulkan` and `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`.
-- Windows and macOS are wired in code and CI but were not executed here.
-- CI runs on GitHub Actions (private repo).
+- Windows was verified on real hardware (Windows 11, GeForce GT 730, DX12):
+  window, CJK text, emoji, no console window. macOS is wired in code but not tested.
+- CI runs on GitHub Actions: tests on Linux and Windows, difftest against tmux,
+  offscreen screenshot through lavapipe, and release archives for three targets.
 
 ## Features
 
@@ -123,5 +149,5 @@ on exit with running children, `--hold`.
 - Resize reflows the primary screen and scrollback (soft wraps are rebuilt from
   `Row::wrapped`); the alternate screen truncates and pads.
 - Emoji render as monochrome masks for now (the atlas is R8 coverage).
-- Not in the core yet: OSC 4/104 palette, OSC 1337, DCS passthrough, sixel and
-  kitty graphics, bidi. Tracked in docs/plan.md.
+- Not in the core yet: sixel and kitty graphics, OSC 1337, DCS passthrough,
+  bidi, mode 2027 grapheme widths. Tracked in docs/plan.md.

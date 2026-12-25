@@ -230,13 +230,17 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          notes="$(git log -1 --pretty=%B)"
+          # Curated release notes live in the repository; fall back to the tag commit.
+          if [ -f RELEASE_NOTES.md ]; then
+            notes=(--notes-file RELEASE_NOTES.md)
+          else
+            notes=(--notes "$(git log -1 --pretty=%B)")
+          fi
           ls -l dist
           if gh release view "$tag" >/dev/null 2>&1; then
-            # Re-run on the same tag: replace the assets instead of failing.
+            # Re-run on the same tag: refresh notes and replace the assets.
+            gh release edit "$tag" "${notes[@]}"
             gh release upload "$tag" dist/* --clobber
           else
-            gh release create "$tag" dist/* \
-              --title "littera $tag" \
-              --notes "$notes"
+            gh release create "$tag" dist/* --title "littera $tag" "${notes[@]}"
           fi

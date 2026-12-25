@@ -38,3 +38,6 @@ wgpu = { workspace = true, features = ["dx12", "gles"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { workspace = true, features = ["metal"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"

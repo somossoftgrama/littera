@@ -7,7 +7,7 @@
 //! Fractional coordinates are cell fractions (0..1, y grows down) and are
 //! snapped to whole pixels so adjacent cells share edges.
 
-use super::{color_to_vertex, mix_toward, push_quad, Vertex, ATLAS_WHITE_UV};
+use super::{ATLAS_WHITE_UV, Vertex, color_to_vertex, mix_toward, push_quad};
 
 // (up, down, left, right) arm weights for U+2500..=U+257F; 0=none, 1=light, 2=heavy, 3=double.
 // Dashes and arcs are handled separately; their slots are zero.

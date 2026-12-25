@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use littera_config::{parse_binding, BindingMode, Config, ModeReq};
+use littera_config::{BindingMode, Config, ModeReq, parse_binding};
 use littera_input::{Key, Mods};
 
 static DIR_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -31,7 +31,13 @@ fn has_warning(warnings: &[String], needle: &str) -> bool {
 }
 
 fn mods(ctrl: bool, shift: bool, alt: bool, super_key: bool) -> Mods {
-    Mods { shift, ctrl, alt, super_key, altgr: false }
+    Mods {
+        shift,
+        ctrl,
+        alt,
+        super_key,
+        altgr: false,
+    }
 }
 
 // Root fields.
@@ -110,7 +116,10 @@ color = "#f80"
 "##;
     let (cfg, warnings) = Config::parse(text).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(cfg.bell.command.as_deref(), Some("notify-send littera campana"));
+    assert_eq!(
+        cfg.bell.command.as_deref(),
+        Some("notify-send littera campana")
+    );
     assert_eq!(cfg.bell.duration_ms, 250);
     assert_eq!(cfg.bell.color, "#f80");
 }
@@ -174,11 +183,19 @@ fn invalid_osc52_warns_and_falls_back_to_only_copy() {
 fn scroll_multiplier_is_clamped() {
     let low = Config::parse("[mouse]\nscroll_multiplier = 0\n").unwrap();
     assert_eq!(low.0.mouse.scroll_multiplier, 1);
-    assert!(has_warning(&low.1, "mouse.scroll_multiplier"), "{:?}", low.1);
+    assert!(
+        has_warning(&low.1, "mouse.scroll_multiplier"),
+        "{:?}",
+        low.1
+    );
 
     let high = Config::parse("[mouse]\nscroll_multiplier = 99\n").unwrap();
     assert_eq!(high.0.mouse.scroll_multiplier, 20);
-    assert!(has_warning(&high.1, "mouse.scroll_multiplier"), "{:?}", high.1);
+    assert!(
+        has_warning(&high.1, "mouse.scroll_multiplier"),
+        "{:?}",
+        high.1
+    );
 
     let ok = Config::parse("[mouse]\nscroll_multiplier = 20\n").unwrap();
     assert_eq!(ok.0.mouse.scroll_multiplier, 20);
@@ -202,7 +219,11 @@ fn bell_duration_is_clamped() {
 
 #[test]
 fn invalid_bell_color_is_an_error_naming_the_key() {
-    for text in ["[bell]\ncolor = \"white\"\n", "[bell]\ncolor = \"#12345\"\n", "[bell]\ncolor = 7\n"] {
+    for text in [
+        "[bell]\ncolor = \"white\"\n",
+        "[bell]\ncolor = \"#12345\"\n",
+        "[bell]\ncolor = 7\n",
+    ] {
         let err = Config::parse(text).unwrap_err();
         assert!(err.message.contains("bell.color"), "error: {}", err.message);
     }
@@ -276,7 +297,9 @@ font = "mono"
     let (_, warnings) = Config::parse(text).unwrap();
     assert_eq!(warnings.len(), 4, "{warnings:?}");
     let has = |key: &str, section: &str| {
-        warnings.iter().any(|w| w.contains(key) && w.contains(section))
+        warnings
+            .iter()
+            .any(|w| w.contains(key) && w.contains(section))
     };
     assert!(has("volume", "bell"), "{warnings:?}");
     assert!(has("speed", "mouse"), "{warnings:?}");
@@ -297,10 +320,22 @@ fn wrong_types_in_new_fields_are_errors_naming_the_key() {
         ("[font]\noffset_x = \"big\"\n", "font.offset_x"),
         ("[bell]\ncommand = 5\n", "bell.command"),
         ("[bell]\nduration_ms = \"largo\"\n", "bell.duration_ms"),
-        ("[mouse]\nhide_when_typing = \"no\"\n", "mouse.hide_when_typing"),
-        ("[mouse]\nscroll_multiplier = 2.5\n", "mouse.scroll_multiplier"),
-        ("[selection]\nsave_to_clipboard = 1\n", "selection.save_to_clipboard"),
-        ("[selection]\nsemantic_escape_chars = 1\n", "selection.semantic_escape_chars"),
+        (
+            "[mouse]\nhide_when_typing = \"no\"\n",
+            "mouse.hide_when_typing",
+        ),
+        (
+            "[mouse]\nscroll_multiplier = 2.5\n",
+            "mouse.scroll_multiplier",
+        ),
+        (
+            "[selection]\nsave_to_clipboard = 1\n",
+            "selection.save_to_clipboard",
+        ),
+        (
+            "[selection]\nsemantic_escape_chars = 1\n",
+            "selection.semantic_escape_chars",
+        ),
         ("[hints]\nenabled = \"si\"\n", "hints.enabled"),
         ("[hints]\nalphabet = 3\n", "hints.alphabet"),
     ];
@@ -411,18 +446,36 @@ fn parse_binding_modes_and_negation() {
     assert_eq!(
         b.modes,
         vec![
-            ModeReq { mode: BindingMode::Vi, required: true },
-            ModeReq { mode: BindingMode::Search, required: false },
+            ModeReq {
+                mode: BindingMode::Vi,
+                required: true
+            },
+            ModeReq {
+                mode: BindingMode::Search,
+                required: false
+            },
         ]
     );
 
     let hints = parse_binding("Hints:Enter").unwrap();
     assert_eq!(hints.key, Key::Enter);
-    assert_eq!(hints.modes, vec![ModeReq { mode: BindingMode::Hints, required: true }]);
+    assert_eq!(
+        hints.modes,
+        vec![ModeReq {
+            mode: BindingMode::Hints,
+            required: true
+        }]
+    );
 
     let negated = parse_binding("~Hints:Ctrl+1").unwrap();
     assert_eq!(negated.key, Key::Char('1'));
-    assert_eq!(negated.modes, vec![ModeReq { mode: BindingMode::Hints, required: false }]);
+    assert_eq!(
+        negated.modes,
+        vec![ModeReq {
+            mode: BindingMode::Hints,
+            required: false
+        }]
+    );
 
     let two = parse_binding("search|vi:Esc").unwrap();
     assert_eq!(two.key, Key::Escape);
@@ -496,7 +549,10 @@ fn load_imports_in_order_and_merges_sections() {
     assert_eq!(cfg.font.size, 18.0);
     assert_eq!(cfg.window.title, "first");
     assert_eq!(cfg.term, "xterm-main");
-    assert_eq!(cfg.import, vec!["first.toml".to_string(), "second.toml".to_string()]);
+    assert_eq!(
+        cfg.import,
+        vec!["first.toml".to_string(), "second.toml".to_string()]
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -566,8 +622,16 @@ fn missing_import_warns_and_is_ignored() {
 #[test]
 fn import_cycles_warn_and_do_not_recurse_forever() {
     let dir = temp_dir("cycle");
-    write_file(&dir, "a.toml", "import = [\"b.toml\"]\n\n[font]\nsize = 15.0\n");
-    write_file(&dir, "b.toml", "import = [\"a.toml\"]\n\n[window]\ntitle = \"b\"\n");
+    write_file(
+        &dir,
+        "a.toml",
+        "import = [\"b.toml\"]\n\n[font]\nsize = 15.0\n",
+    );
+    write_file(
+        &dir,
+        "b.toml",
+        "import = [\"a.toml\"]\n\n[window]\ntitle = \"b\"\n",
+    );
 
     let (cfg, warnings) = Config::load(&dir.join("a.toml")).unwrap();
     assert_eq!(cfg.font.size, 15.0);
@@ -583,7 +647,11 @@ fn import_depth_limit_is_eight() {
     let dir = temp_dir("depth-ok");
     write_file(&dir, "f0.toml", "import = [\"f1.toml\"]\n");
     for i in 1..8 {
-        write_file(&dir, &format!("f{i}.toml"), &format!("import = [\"f{}.toml\"]\n", i + 1));
+        write_file(
+            &dir,
+            &format!("f{i}.toml"),
+            &format!("import = [\"f{}.toml\"]\n", i + 1),
+        );
     }
     write_file(&dir, "f8.toml", "[font]\nsize = 20.0\n");
     let (cfg, warnings) = Config::load(&dir.join("f0.toml")).unwrap();
@@ -595,7 +663,11 @@ fn import_depth_limit_is_eight() {
     let dir = temp_dir("depth-limit");
     write_file(&dir, "f0.toml", "import = [\"f1.toml\"]\n");
     for i in 1..9 {
-        write_file(&dir, &format!("f{i}.toml"), &format!("import = [\"f{}.toml\"]\n", i + 1));
+        write_file(
+            &dir,
+            &format!("f{i}.toml"),
+            &format!("import = [\"f{}.toml\"]\n", i + 1),
+        );
     }
     write_file(&dir, "f9.toml", "[font]\nsize = 20.0\n");
     let (cfg, warnings) = Config::load(&dir.join("f0.toml")).unwrap();

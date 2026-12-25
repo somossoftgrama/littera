@@ -85,7 +85,11 @@ fn main() {
         }
     }
 
-    let out = if opts.ansi { dump_ansi(&term) } else { dump_text(&term, opts.with_history) };
+    let out = if opts.ansi {
+        dump_ansi(&term)
+    } else {
+        dump_text(&term, opts.with_history)
+    };
     print!("{out}");
 }
 
@@ -105,16 +109,30 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Opts, String> {
                 print!("{USAGE}");
                 std::process::exit(0);
             }
-            "--cols" => o.cols = next_val("--cols")?.parse().map_err(|_| "bad --cols".to_string())?,
-            "--rows" => o.rows = next_val("--rows")?.parse().map_err(|_| "bad --rows".to_string())?,
+            "--cols" => {
+                o.cols = next_val("--cols")?
+                    .parse()
+                    .map_err(|_| "bad --cols".to_string())?
+            }
+            "--rows" => {
+                o.rows = next_val("--rows")?
+                    .parse()
+                    .map_err(|_| "bad --rows".to_string())?
+            }
             "--history" => {
-                o.history = next_val("--history")?.parse().map_err(|_| "bad --history".to_string())?
+                o.history = next_val("--history")?
+                    .parse()
+                    .map_err(|_| "bad --history".to_string())?
             }
             "--timeout" => {
-                o.timeout_ms = next_val("--timeout")?.parse().map_err(|_| "bad --timeout".to_string())?
+                o.timeout_ms = next_val("--timeout")?
+                    .parse()
+                    .map_err(|_| "bad --timeout".to_string())?
             }
             "--grace" => {
-                o.grace_ms = next_val("--grace")?.parse().map_err(|_| "bad --grace".to_string())?
+                o.grace_ms = next_val("--grace")?
+                    .parse()
+                    .map_err(|_| "bad --grace".to_string())?
             }
             "--ansi" => o.ansi = true,
             "--history-dump" => o.with_history = true,
@@ -139,7 +157,10 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Opts, String> {
     Ok(o)
 }
 
-fn run_pty(opts: &Opts, term: &mut Terminal) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn run_pty(
+    opts: &Opts,
+    term: &mut Terminal,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let program = opts.cmd[0].clone();
     let args = opts.cmd[1..].to_vec();
     let cfg = PtyConfig::new(program)

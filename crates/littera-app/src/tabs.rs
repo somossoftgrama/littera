@@ -1,7 +1,7 @@
 //! Tabs: one terminal + one pty each.
 
 use std::io::Read;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use littera_config::Config;
@@ -156,7 +156,9 @@ impl Tab {
     /// Flush a synchronized update whose deadline expired. Returns true when
     /// the terminal should be repainted.
     pub fn sync_tick(&mut self, now: Instant) -> bool {
-        let Some(t) = self.sync_deadline else { return false };
+        let Some(t) = self.sync_deadline else {
+            return false;
+        };
         if now < t {
             return false;
         }
@@ -215,7 +217,11 @@ pub struct Tabs {
 
 impl Tabs {
     pub fn new() -> Tabs {
-        Tabs { tabs: Vec::new(), active: 0, next_id: 1 }
+        Tabs {
+            tabs: Vec::new(),
+            active: 0,
+            next_id: 1,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -272,7 +278,7 @@ impl Tabs {
         // A new tab starts in the home directory unless told otherwise.
         let mut pty = Pty::spawn(p).map_err(|e| format!("cannot spawn {}: {e}", argv[0]))?;
         let mut reader = pty.take_reader().ok_or("pty reader unavailable")?;
-        let (tx, rx) = channel::<Vec<u8>>();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
 
         std::thread::Builder::new()
             .name(format!("littera-pty-{id}"))
@@ -343,7 +349,13 @@ impl Tabs {
     pub fn titles(&self) -> Vec<String> {
         self.tabs
             .iter()
-            .map(|t| if t.title.is_empty() { "shell".to_string() } else { t.title.clone() })
+            .map(|t| {
+                if t.title.is_empty() {
+                    "shell".to_string()
+                } else {
+                    t.title.clone()
+                }
+            })
             .collect()
     }
 
@@ -371,7 +383,9 @@ impl Tabs {
 
     /// Set a manual title on a tab; it stops following OSC 0/2 title updates.
     pub fn rename_at(&mut self, index: usize, title: String) -> bool {
-        let Some(tab) = self.tabs.get_mut(index) else { return false };
+        let Some(tab) = self.tabs.get_mut(index) else {
+            return false;
+        };
         tab.title = title;
         tab.manual_title = true;
         true

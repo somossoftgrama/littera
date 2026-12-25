@@ -94,7 +94,10 @@ fn full_config_parses_every_field() {
     let (cfg, warnings) = Config::parse(FULL_CONFIG).unwrap();
     assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
 
-    assert_eq!(cfg.font.family, vec!["Fira Code".to_string(), "monospace".to_string()]);
+    assert_eq!(
+        cfg.font.family,
+        vec!["Fira Code".to_string(), "monospace".to_string()]
+    );
     assert_eq!(cfg.font.size, 16.0);
     assert_eq!(cfg.font.line_height, 1.4);
     assert!(cfg.font.ligatures);
@@ -131,12 +134,14 @@ close_tab = "Ctrl+Shift+W"
     let (cfg, warnings) = Config::parse(text).unwrap();
     assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
     assert_eq!(cfg.keybindings.len(), 2);
-    assert!(cfg
-        .keybindings
-        .contains(&("new_tab".to_string(), "Ctrl+Shift+T".to_string())));
-    assert!(cfg
-        .keybindings
-        .contains(&("close_tab".to_string(), "Ctrl+Shift+W".to_string())));
+    assert!(
+        cfg.keybindings
+            .contains(&("new_tab".to_string(), "Ctrl+Shift+T".to_string()))
+    );
+    assert!(
+        cfg.keybindings
+            .contains(&("close_tab".to_string(), "Ctrl+Shift+W".to_string()))
+    );
 }
 
 #[test]
@@ -228,7 +233,13 @@ opacity = 2.0
     assert_eq!(cfg.window.opacity, 1.0);
     assert_eq!(cfg.scrollback, 1_000_000);
 
-    for key in ["font.size", "font.line_height", "window.padding_x", "window.opacity", "scrollback"] {
+    for key in [
+        "font.size",
+        "font.line_height",
+        "window.padding_x",
+        "window.opacity",
+        "scrollback",
+    ] {
         assert!(
             warnings.iter().any(|w| w.contains(key)),
             "missing warning for {key}: {warnings:?}"
@@ -246,7 +257,10 @@ opacity = 2.0
 fn negative_scrollback_is_clamped_to_zero() {
     let (cfg, warnings) = Config::parse("scrollback = -5\n").unwrap();
     assert_eq!(cfg.scrollback, 0);
-    assert!(warnings.iter().any(|w| w.contains("scrollback")), "{warnings:?}");
+    assert!(
+        warnings.iter().any(|w| w.contains("scrollback")),
+        "{warnings:?}"
+    );
 }
 
 #[test]
@@ -258,7 +272,11 @@ fn broken_toml_is_an_error() {
             "unreadable error: {}",
             err.message
         );
-        assert!(err.message.contains("line"), "error lacks position: {}", err.message);
+        assert!(
+            err.message.contains("line"),
+            "error lacks position: {}",
+            err.message
+        );
     }
 }
 
@@ -268,7 +286,11 @@ fn wrong_type_is_an_error_naming_the_key() {
     assert!(err.message.contains("font.size"), "error: {}", err.message);
 
     let err = Config::parse("[window]\ntitle = 5\n").unwrap_err();
-    assert!(err.message.contains("window.title"), "error: {}", err.message);
+    assert!(
+        err.message.contains("window.title"),
+        "error: {}",
+        err.message
+    );
 
     let err = Config::parse("scrollback = \"mucho\"\n").unwrap_err();
     assert!(err.message.contains("scrollback"), "error: {}", err.message);
@@ -296,7 +318,11 @@ opacity = 1
 #[test]
 fn invalid_cursor_style_is_an_error() {
     let err = Config::parse("[cursor]\nstyle = \"beam\"\n").unwrap_err();
-    assert!(err.message.contains("cursor.style"), "error: {}", err.message);
+    assert!(
+        err.message.contains("cursor.style"),
+        "error: {}",
+        err.message
+    );
     assert!(err.message.contains("beam"), "error: {}", err.message);
 }
 
@@ -344,7 +370,9 @@ fn default_path_respects_littera_config_and_xdg() {
     let _no_xdg = EnvVar::set("XDG_CONFIG_HOME", None);
     assert_eq!(
         Config::default_path(),
-        Some(PathBuf::from("/tmp/littera-home/.config/littera/config.toml"))
+        Some(PathBuf::from(
+            "/tmp/littera-home/.config/littera/config.toml"
+        ))
     );
 }
 
@@ -366,7 +394,9 @@ fn parse_hex_color_accepts_short_and_long_forms() {
     assert_eq!(parse_hex_color("#000"), Some((0, 0, 0)));
     assert_eq!(parse_hex_color("#fff"), Some((255, 255, 255)));
 
-    for bad in ["ff8800", "#ff88", "#ff88001", "#gggggg", "#", "", "#12345", " #fff", "#ééé"] {
+    for bad in [
+        "ff8800", "#ff88", "#ff88001", "#gggggg", "#", "", "#12345", " #fff", "#ééé",
+    ] {
         assert_eq!(parse_hex_color(bad), None, "should reject {bad:?}");
     }
 }

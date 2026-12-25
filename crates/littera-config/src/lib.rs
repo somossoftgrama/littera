@@ -81,7 +81,12 @@ pub struct WindowConfig {
 
 impl Default for WindowConfig {
     fn default() -> Self {
-        WindowConfig { padding_x: 8.0, padding_y: 8.0, title: String::new(), opacity: 1.0 }
+        WindowConfig {
+            padding_x: 8.0,
+            padding_y: 8.0,
+            title: String::new(),
+            opacity: 1.0,
+        }
     }
 }
 
@@ -95,7 +100,10 @@ pub struct CursorConfig {
 
 impl Default for CursorConfig {
     fn default() -> Self {
-        CursorConfig { style: "block".into(), blink: false }
+        CursorConfig {
+            style: "block".into(),
+            blink: false,
+        }
     }
 }
 
@@ -111,7 +119,11 @@ pub struct BellConfig {
 
 impl Default for BellConfig {
     fn default() -> Self {
-        BellConfig { command: None, duration_ms: 0, color: "#ffffff".into() }
+        BellConfig {
+            command: None,
+            duration_ms: 0,
+            color: "#ffffff".into(),
+        }
     }
 }
 
@@ -125,7 +137,10 @@ pub struct MouseConfig {
 
 impl Default for MouseConfig {
     fn default() -> Self {
-        MouseConfig { hide_when_typing: false, scroll_multiplier: 3 }
+        MouseConfig {
+            hide_when_typing: false,
+            scroll_multiplier: 3,
+        }
     }
 }
 
@@ -140,7 +155,10 @@ pub struct SelectionConfig {
 
 impl Default for SelectionConfig {
     fn default() -> Self {
-        SelectionConfig { save_to_clipboard: false, semantic_escape_chars: ",|`\\\"' ()[]{}<>\\t".into() }
+        SelectionConfig {
+            save_to_clipboard: false,
+            semantic_escape_chars: ",|`\\\"' ()[]{}<>\\t".into(),
+        }
     }
 }
 
@@ -153,7 +171,10 @@ pub struct HintsConfig {
 
 impl Default for HintsConfig {
     fn default() -> Self {
-        HintsConfig { enabled: true, alphabet: "jfkdlsahgurieowpq".into() }
+        HintsConfig {
+            enabled: true,
+            alphabet: "jfkdlsahgurieowpq".into(),
+        }
     }
 }
 
@@ -221,7 +242,9 @@ pub struct ConfigError {
 
 impl ConfigError {
     fn new(message: impl Into<String>) -> ConfigError {
-        ConfigError { message: message.into() }
+        ConfigError {
+            message: message.into(),
+        }
     }
 }
 
@@ -357,7 +380,9 @@ fn clamp_float(
     default: f32,
     warnings: &mut Vec<String>,
 ) -> Result<(), ConfigError> {
-    let Some(v) = table.get(key) else { return Ok(()) };
+    let Some(v) = table.get(key) else {
+        return Ok(());
+    };
     let n = match v {
         toml::Value::Integer(i) => *i as f64,
         toml::Value::Float(f) => *f,
@@ -365,13 +390,19 @@ fn clamp_float(
     };
     let nf = n as f32;
     if nf.is_nan() {
-        warnings.push(format!("{path}: value is not a number, using default {default}"));
+        warnings.push(format!(
+            "{path}: value is not a number, using default {default}"
+        ));
         table.insert(key.to_string(), toml::Value::Float(default as f64));
     } else if nf < min {
-        warnings.push(format!("{path}: value {nf} out of range {min}..={max}, clamped to {min}"));
+        warnings.push(format!(
+            "{path}: value {nf} out of range {min}..={max}, clamped to {min}"
+        ));
         table.insert(key.to_string(), toml::Value::Float(min as f64));
     } else if nf > max {
-        warnings.push(format!("{path}: value {nf} out of range {min}..={max}, clamped to {max}"));
+        warnings.push(format!(
+            "{path}: value {nf} out of range {min}..={max}, clamped to {max}"
+        ));
         table.insert(key.to_string(), toml::Value::Float(max as f64));
     }
     Ok(())
@@ -384,7 +415,9 @@ fn clamp_non_negative(
     key: &str,
     warnings: &mut Vec<String>,
 ) -> Result<(), ConfigError> {
-    let Some(v) = table.get(key) else { return Ok(()) };
+    let Some(v) = table.get(key) else {
+        return Ok(());
+    };
     let n = match v {
         toml::Value::Integer(i) => *i as f64,
         toml::Value::Float(f) => *f,
@@ -411,16 +444,22 @@ fn clamp_int(
     max: i64,
     warnings: &mut Vec<String>,
 ) -> Result<(), ConfigError> {
-    let Some(v) = table.get(key) else { return Ok(()) };
+    let Some(v) = table.get(key) else {
+        return Ok(());
+    };
     let n = match v {
         toml::Value::Integer(i) => *i,
         _ => return Err(ConfigError::new(format!("{path}: expected an integer"))),
     };
     if n < min {
-        warnings.push(format!("{path}: value {n} out of range {min}..={max}, clamped to {min}"));
+        warnings.push(format!(
+            "{path}: value {n} out of range {min}..={max}, clamped to {min}"
+        ));
         table.insert(key.to_string(), toml::Value::Integer(min));
     } else if n > max {
-        warnings.push(format!("{path}: value {n} out of range {min}..={max}, clamped to {max}"));
+        warnings.push(format!(
+            "{path}: value {n} out of range {min}..={max}, clamped to {max}"
+        ));
         table.insert(key.to_string(), toml::Value::Integer(max));
     }
     Ok(())
@@ -445,7 +484,9 @@ fn require_hex(table: &toml::Table, path: &str, key: &str) -> Result<(), ConfigE
 fn parse_toml(text: &str) -> Result<toml::Table, ConfigError> {
     match toml::from_str::<toml::Value>(text) {
         Ok(toml::Value::Table(t)) => Ok(t),
-        Ok(_) => Err(ConfigError::new("invalid TOML: document root is not a table")),
+        Ok(_) => Err(ConfigError::new(
+            "invalid TOML: document root is not a table",
+        )),
         Err(e) => Err(ConfigError::new(format!("invalid TOML: {e}"))),
     }
 }
@@ -522,13 +563,19 @@ fn load_table(
 ) -> Result<toml::Table, ConfigError> {
     let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if stack.iter().any(|p| p == &canonical) {
-        warnings.push(format!("import: cycle detected at `{}`, skipped", path.display()));
+        warnings.push(format!(
+            "import: cycle detected at `{}`, skipped",
+            path.display()
+        ));
         return Ok(toml::Table::new());
     }
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            warnings.push(format!("import: file `{}` not found, skipped", path.display()));
+            warnings.push(format!(
+                "import: file `{}` not found, skipped",
+                path.display()
+            ));
             return Ok(toml::Table::new());
         }
         Err(e) => return Err(ConfigError::new(format!("{}: {e}", path.display()))),
@@ -536,7 +583,8 @@ fn load_table(
     let table = if text.trim().is_empty() {
         toml::Table::new()
     } else {
-        parse_toml(&text).map_err(|e| ConfigError::new(format!("{}: {}", path.display(), e.message)))?
+        parse_toml(&text)
+            .map_err(|e| ConfigError::new(format!("{}: {}", path.display(), e.message)))?
     };
 
     let specs = import_specs(&table)?;
@@ -592,12 +640,24 @@ impl Config {
                     .map(|a| a.iter().all(|item| item.is_str()))
                     .unwrap_or(false);
                 if !valid {
-                    return Err(ConfigError::new("font.family: expected an array of strings"));
+                    return Err(ConfigError::new(
+                        "font.family: expected an array of strings",
+                    ));
                 }
             }
             clamp_float(font, "font.size", "size", 4.0, 64.0, 14.0, warnings)?;
-            clamp_float(font, "font.line_height", "line_height", 1.0, 3.0, 1.25, warnings)?;
-            expect_type(font, "ligatures", "font.ligatures", "a boolean", |v| v.is_bool())?;
+            clamp_float(
+                font,
+                "font.line_height",
+                "line_height",
+                1.0,
+                3.0,
+                1.25,
+                warnings,
+            )?;
+            expect_type(font, "ligatures", "font.ligatures", "a boolean", |v| {
+                v.is_bool()
+            })?;
             for key in ["offset_x", "offset_y", "glyph_offset_x", "glyph_offset_y"] {
                 clamp_float(
                     font,
@@ -609,7 +669,9 @@ impl Config {
                     warnings,
                 )?;
             }
-            expect_type(font, "bold_bright", "font.bold_bright", "a boolean", |v| v.is_bool())?;
+            expect_type(font, "bold_bright", "font.bold_bright", "a boolean", |v| {
+                v.is_bool()
+            })?;
         }
 
         if let Some(colors) = section_mut(&mut table, "colors")? {
@@ -678,7 +740,9 @@ impl Config {
                     )));
                 }
             }
-            expect_type(cursor, "blink", "cursor.blink", "a boolean", |v| v.is_bool())?;
+            expect_type(cursor, "blink", "cursor.blink", "a boolean", |v| {
+                v.is_bool()
+            })?;
         }
 
         if let Some(bell) = section_mut(&mut table, "bell")? {
@@ -697,7 +761,14 @@ impl Config {
                 "a boolean",
                 |v| v.is_bool(),
             )?;
-            clamp_int(mouse, "mouse.scroll_multiplier", "scroll_multiplier", 1, 20, warnings)?;
+            clamp_int(
+                mouse,
+                "mouse.scroll_multiplier",
+                "scroll_multiplier",
+                1,
+                20,
+                warnings,
+            )?;
         }
 
         if let Some(selection) = section_mut(&mut table, "selection")? {
@@ -720,7 +791,9 @@ impl Config {
 
         if let Some(hints) = section_mut(&mut table, "hints")? {
             check_unknown(hints, "hints", HINTS_KEYS, warnings);
-            expect_type(hints, "enabled", "hints.enabled", "a boolean", |v| v.is_bool())?;
+            expect_type(hints, "enabled", "hints.enabled", "a boolean", |v| {
+                v.is_bool()
+            })?;
             if let Some(v) = hints.get("alphabet") {
                 let Some(s) = v.as_str() else {
                     return Err(ConfigError::new("hints.alphabet: expected a string"));
@@ -740,7 +813,9 @@ impl Config {
                 };
                 if let Some(problem) = problem {
                     let default = HintsConfig::default().alphabet;
-                    warnings.push(format!("hints.alphabet: {problem}, using default `{default}`"));
+                    warnings.push(format!(
+                        "hints.alphabet: {problem}, using default `{default}`"
+                    ));
                     hints.insert("alphabet".to_string(), toml::Value::String(default));
                 }
             }
@@ -749,12 +824,21 @@ impl Config {
         if let Some(keys) = section_mut(&mut table, "keys")? {
             for (action, v) in keys.iter() {
                 if !v.is_str() {
-                    return Err(ConfigError::new(format!("keys.{action}: expected a string")));
+                    return Err(ConfigError::new(format!(
+                        "keys.{action}: expected a string"
+                    )));
                 }
             }
         }
 
-        clamp_int(&mut table, "scrollback", "scrollback", 0, 1_000_000, warnings)?;
+        clamp_int(
+            &mut table,
+            "scrollback",
+            "scrollback",
+            0,
+            1_000_000,
+            warnings,
+        )?;
         expect_type(&table, "shell", "shell", "a string", |v| v.is_str())?;
         expect_type(&table, "term", "term", "a string", |v| v.is_str())?;
         import_specs(&table)?;
@@ -770,7 +854,9 @@ impl Config {
                 table.insert("osc52".to_string(), toml::Value::String("only_copy".into()));
             }
         }
-        expect_type(&table, "confirm_exit", "confirm_exit", "a boolean", |v| v.is_bool())?;
+        expect_type(&table, "confirm_exit", "confirm_exit", "a boolean", |v| {
+            v.is_bool()
+        })?;
         expect_type(
             &table,
             "resize_increments",
@@ -792,7 +878,7 @@ impl Config {
         match std::fs::metadata(path) {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok((Config::default(), Vec::new()))
+                return Ok((Config::default(), Vec::new()));
             }
             Err(e) => return Err(ConfigError::new(format!("{}: {e}", path.display()))),
         }

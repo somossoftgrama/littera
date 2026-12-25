@@ -12,9 +12,14 @@ fn main() {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(desc);
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).unwrap();
+    let adapter =
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+            .unwrap();
     println!("adapter     : {} | {}", adapter.get_info().name, rss());
-    for (label, hints) in [("default", wgpu::MemoryHints::default()), ("memory_usage", wgpu::MemoryHints::MemoryUsage)] {
+    for (label, hints) in [
+        ("default", wgpu::MemoryHints::default()),
+        ("memory_usage", wgpu::MemoryHints::MemoryUsage),
+    ] {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("mem"),
             memory_hints: hints,

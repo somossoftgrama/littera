@@ -102,7 +102,13 @@ const KITTY_REPORT_TEXT: u32 = 16;
 /// - Legacy ctrl mapping: section "Legacy ctrl mapping of ASCII keys" of the
 ///   same document (superset of the VT-100 table).
 /// - Mouse: xterm SGR 1006 and legacy X10 encodings.
-pub fn encode_key(key: Key, mods: Mods, kind: KeyKind, text: Option<&str>, modes: &Modes) -> Vec<u8> {
+pub fn encode_key(
+    key: Key,
+    mods: Mods,
+    kind: KeyKind,
+    text: Option<&str>,
+    modes: &Modes,
+) -> Vec<u8> {
     let kitty = modes.kitty_keyboard;
     let report_events = kitty & KITTY_REPORT_EVENTS != 0;
 
@@ -136,6 +142,9 @@ pub fn encode_key(key: Key, mods: Mods, kind: KeyKind, text: Option<&str>, modes
             || (flag_text && produces_text));
 
     if kitty_csi_u {
+        if let Some(seq) = encode_kitty_functional(key, mods, kind, kitty) {
+            return seq;
+        }
         let Some(code) = kitty_key_code(key, mods) else {
             return Vec::new();
         };
@@ -362,8 +371,79 @@ fn tilde_number(key: Key) -> Option<u32> {
     }
 }
 
-/// Kitty `unicode-key-code` for a key, from the functional key definitions
-/// table. `None` for unsupported function keys.
+/// Encode functional keys (arrows, Home/End, Ins/Del/PgUp/PgDn, F1-F12)
+/// according to the Kitty keyboard protocol functional key table:
+/// - Arrows / Home / End / F1 / F2 / F4 use `CSI [1;mods:event] <letter>`
+/// - Insert / Delete / PageUp / PageDown / F3 (13) / F5-F12 use `CSI <num>[;mods:event] ~`
+fn encode_kitty_functional(key: Key, mods: Mods, kind: KeyKind, kitty: u32) -> Option<Vec<u8>> {
+    let report_events = kitty & KITTY_REPORT_EVENTS != 0;
+    let m = kitty_modifiers(mods);
+    let need_event = report_events && kind != KeyKind::Press;
+    let mod_field = |buf: &mut String| {
+        if m > 1 || need_event {
+            buf.push(';');
+            buf.push_str(&m.to_string());
+            if need_event {
+                buf.push(':');
+                buf.push_str(match kind {
+                    KeyKind::Press => "1",
+                    KeyKind::Repeat => "2",
+                    KeyKind::Release => "3",
+                });
+            }
+        }
+    };
+
+    let letter = match key {
+        Key::Up => Some('A'),
+        Key::Down => Some('B'),
+        Key::Right => Some('C'),
+        Key::Left => Some('D'),
+        Key::Home => Some('H'),
+        Key::End => Some('F'),
+        Key::F(1) => Some('P'),
+        Key::F(2) => Some('Q'),
+        Key::F(4) => Some('S'),
+        _ => None,
+    };
+    if let Some(ch) = letter {
+        let mut s = String::from("\x1b[");
+        if m > 1 || need_event {
+            s.push('1');
+            mod_field(&mut s);
+        }
+        s.push(ch);
+        return Some(s.into_bytes());
+    }
+
+    let num = match key {
+        Key::Insert => Some(2u32),
+        Key::Delete => Some(3),
+        Key::PageUp => Some(5),
+        Key::PageDown => Some(6),
+        Key::F(3) => Some(13),
+        Key::F(5) => Some(15),
+        Key::F(6) => Some(17),
+        Key::F(7) => Some(18),
+        Key::F(8) => Some(19),
+        Key::F(9) => Some(20),
+        Key::F(10) => Some(21),
+        Key::F(11) => Some(23),
+        Key::F(12) => Some(24),
+        _ => None,
+    };
+    if let Some(n) = num {
+        let mut s = format!("\x1b[{n}");
+        mod_field(&mut s);
+        s.push('~');
+        return Some(s.into_bytes());
+    }
+
+    None
+}
+
+/// Kitty `unicode-key-code` for CSI u keys (printable chars, Esc, Enter, Tab,
+/// Backspace). Functional keys are handled by `encode_kitty_functional`.
 fn kitty_key_code(key: Key, mods: Mods) -> Option<u32> {
     Some(match key {
         Key::Char(c) => {
@@ -379,18 +459,7 @@ fn kitty_key_code(key: Key, mods: Mods) -> Option<u32> {
         Key::Enter => 13,
         Key::Tab => 9,
         Key::Backspace => 127,
-        Key::Insert => 57348,
-        Key::Delete => 57349,
-        Key::Left => 57350,
-        Key::Right => 57351,
-        Key::Up => 57352,
-        Key::Down => 57353,
-        Key::PageUp => 57354,
-        Key::PageDown => 57355,
-        Key::Home => 57356,
-        Key::End => 57357,
-        Key::F(n) if (1..=12).contains(&n) => 57363 + u32::from(n),
-        Key::F(_) => return None,
+        _ => return None,
     })
 }
 
@@ -409,12 +478,7 @@ fn kitty_sequence(code: u32, mods: Mods, kind: KeyKind, kitty: u32, text: Option
                 .map(|c| c as u32)
                 .collect();
             if !cps.is_empty() {
-                text_field = Some(
-                    cps.iter()
-                        .map(u32::to_string)
-                        .collect::<Vec<_>>()
-                        .join(":"),
-                );
+                text_field = Some(cps.iter().map(u32::to_string).collect::<Vec<_>>().join(":"));
             }
         }
     }
@@ -512,7 +576,11 @@ pub fn encode_mouse(
             code += 32;
         }
         code += mod_bits;
-        let final_byte = if action == MouseAction::Release { b'm' } else { b'M' };
+        let final_byte = if action == MouseAction::Release {
+            b'm'
+        } else {
+            b'M'
+        };
         let mut out = format!("\x1b[<{};{};{}", code, col, row).into_bytes();
         out.push(final_byte);
         Some(out)
@@ -618,7 +686,13 @@ mod tests {
     #[test]
     fn mods_helper() {
         assert!(Mods::NONE.is_empty());
-        assert!(!Mods { ctrl: true, ..Mods::NONE }.is_empty());
+        assert!(
+            !Mods {
+                ctrl: true,
+                ..Mods::NONE
+            }
+            .is_empty()
+        );
     }
 
     // ---------- legacy text and control keys ----------
@@ -643,7 +717,10 @@ mod tests {
 
     #[test]
     fn dead_key_composed_text() {
-        assert_eq!(key(Key::Char('e'), NONE, Some("é"), &legacy()), "é".as_bytes());
+        assert_eq!(
+            key(Key::Char('e'), NONE, Some("é"), &legacy()),
+            "é".as_bytes()
+        );
     }
 
     #[test]
@@ -655,7 +732,10 @@ mod tests {
     fn altgr_text_is_not_a_ctrl_alt_chord() {
         // Windows reports AltGr as ctrl+alt; the layout text must win.
         assert_eq!(key(Key::Char('2'), ALTGR, Some("@"), &legacy()), b"@");
-        assert_eq!(key(Key::Char('2'), ALTGR, Some("€"), &legacy()), "€".as_bytes());
+        assert_eq!(
+            key(Key::Char('2'), ALTGR, Some("€"), &legacy()),
+            "€".as_bytes()
+        );
     }
 
     #[test]
@@ -775,13 +855,22 @@ mod tests {
 
     #[test]
     fn alt_with_layout_text_prefixes_esc() {
-        assert_eq!(key(Key::Char('n'), ALT, Some("ñ"), &legacy()), "\x1bñ".as_bytes());
+        assert_eq!(
+            key(Key::Char('n'), ALT, Some("ñ"), &legacy()),
+            "\x1bñ".as_bytes()
+        );
     }
 
     #[test]
     fn ctrl_alt_char_is_esc_plus_control_byte() {
-        assert_eq!(key(Key::Char('a'), CTRL_ALT, None, &legacy()), vec![0x1b, 0x01]);
-        assert_eq!(key(Key::Char('['), CTRL_ALT, None, &legacy()), vec![0x1b, 0x1b]);
+        assert_eq!(
+            key(Key::Char('a'), CTRL_ALT, None, &legacy()),
+            vec![0x1b, 0x01]
+        );
+        assert_eq!(
+            key(Key::Char('['), CTRL_ALT, None, &legacy()),
+            vec![0x1b, 0x1b]
+        );
     }
 
     #[test]
@@ -852,7 +941,10 @@ mod tests {
         assert_eq!(key(Key::Insert, SHIFT, None, &legacy()), b"\x1b[2;2~");
         assert_eq!(key(Key::Delete, CTRL, None, &legacy()), b"\x1b[3;5~");
         assert_eq!(key(Key::PageUp, ALT, None, &legacy()), b"\x1b[5;3~");
-        assert_eq!(key(Key::PageDown, CTRL_SHIFT, None, &legacy()), b"\x1b[6;6~");
+        assert_eq!(
+            key(Key::PageDown, CTRL_SHIFT, None, &legacy()),
+            b"\x1b[6;6~"
+        );
     }
 
     #[test]
@@ -931,16 +1023,34 @@ mod tests {
 
     #[test]
     fn kitty_flag1_disambiguates_escape_enter_tab_backspace() {
-        assert_eq!(kitty_event(Key::Escape, NONE, KeyKind::Press, None, 1), b"\x1b[27u");
-        assert_eq!(kitty_event(Key::Enter, NONE, KeyKind::Press, None, 1), b"\x1b[13u");
-        assert_eq!(kitty_event(Key::Tab, NONE, KeyKind::Press, None, 1), b"\x1b[9u");
-        assert_eq!(kitty_event(Key::Backspace, NONE, KeyKind::Press, None, 1), b"\x1b[127u");
-        assert_eq!(kitty_event(Key::Tab, SHIFT, KeyKind::Press, None, 1), b"\x1b[9;2u");
+        assert_eq!(
+            kitty_event(Key::Escape, NONE, KeyKind::Press, None, 1),
+            b"\x1b[27u"
+        );
+        assert_eq!(
+            kitty_event(Key::Enter, NONE, KeyKind::Press, None, 1),
+            b"\x1b[13u"
+        );
+        assert_eq!(
+            kitty_event(Key::Tab, NONE, KeyKind::Press, None, 1),
+            b"\x1b[9u"
+        );
+        assert_eq!(
+            kitty_event(Key::Backspace, NONE, KeyKind::Press, None, 1),
+            b"\x1b[127u"
+        );
+        assert_eq!(
+            kitty_event(Key::Tab, SHIFT, KeyKind::Press, None, 1),
+            b"\x1b[9;2u"
+        );
     }
 
     #[test]
     fn kitty_flag1_ctrl_letter() {
-        assert_eq!(kitty_event(Key::Char('c'), CTRL, KeyKind::Press, None, 1), b"\x1b[99;5u");
+        assert_eq!(
+            kitty_event(Key::Char('c'), CTRL, KeyKind::Press, None, 1),
+            b"\x1b[99;5u"
+        );
         assert_eq!(
             kitty_event(Key::Char('a'), CTRL_SHIFT, KeyKind::Press, Some("A"), 1),
             b"\x1b[97;6u"
@@ -949,12 +1059,18 @@ mod tests {
 
     #[test]
     fn kitty_flag1_alt_and_ctrl_alt_letters() {
-        assert_eq!(kitty_event(Key::Char('a'), ALT, KeyKind::Press, None, 1), b"\x1b[97;3u");
+        assert_eq!(
+            kitty_event(Key::Char('a'), ALT, KeyKind::Press, None, 1),
+            b"\x1b[97;3u"
+        );
         assert_eq!(
             kitty_event(Key::Char('a'), CTRL_ALT, KeyKind::Press, None, 1),
             b"\x1b[97;7u"
         );
-        assert_eq!(kitty_event(Key::Char('a'), SUPER, KeyKind::Press, None, 1), b"\x1b[97;9u");
+        assert_eq!(
+            kitty_event(Key::Char('a'), SUPER, KeyKind::Press, None, 1),
+            b"\x1b[97;9u"
+        );
     }
 
     #[test]
@@ -967,16 +1083,34 @@ mod tests {
             kitty_event(Key::Char('a'), SHIFT, KeyKind::Press, Some("A"), 1),
             b"A"
         );
-        assert_eq!(kitty_event(Key::Enter, NONE, KeyKind::Press, None, 0), b"\r");
+        assert_eq!(
+            kitty_event(Key::Enter, NONE, KeyKind::Press, None, 0),
+            b"\r"
+        );
     }
 
     #[test]
     fn kitty_flag1_functional_keys_keep_legacy_form() {
-        assert_eq!(kitty_event(Key::Up, NONE, KeyKind::Press, None, 1), b"\x1b[A");
-        assert_eq!(kitty_event(Key::Up, CTRL, KeyKind::Press, None, 1), b"\x1b[1;5A");
-        assert_eq!(kitty_event(Key::F(1), NONE, KeyKind::Press, None, 1), b"\x1bOP");
-        assert_eq!(kitty_event(Key::Delete, NONE, KeyKind::Press, None, 1), b"\x1b[3~");
-        assert_eq!(kitty_event(Key::F(5), SHIFT, KeyKind::Press, None, 1), b"\x1b[15;2~");
+        assert_eq!(
+            kitty_event(Key::Up, NONE, KeyKind::Press, None, 1),
+            b"\x1b[A"
+        );
+        assert_eq!(
+            kitty_event(Key::Up, CTRL, KeyKind::Press, None, 1),
+            b"\x1b[1;5A"
+        );
+        assert_eq!(
+            kitty_event(Key::F(1), NONE, KeyKind::Press, None, 1),
+            b"\x1bOP"
+        );
+        assert_eq!(
+            kitty_event(Key::Delete, NONE, KeyKind::Press, None, 1),
+            b"\x1b[3~"
+        );
+        assert_eq!(
+            kitty_event(Key::F(5), SHIFT, KeyKind::Press, None, 1),
+            b"\x1b[15;2~"
+        );
     }
 
     #[test]
@@ -1044,34 +1178,107 @@ mod tests {
 
     #[test]
     fn kitty_flag8_encodes_every_key() {
-        assert_eq!(kitty_event(Key::Char('a'), NONE, KeyKind::Press, Some("a"), 8), b"\x1b[97u");
-        assert_eq!(kitty_event(Key::Enter, NONE, KeyKind::Press, None, 8), b"\x1b[13u");
-        assert_eq!(kitty_event(Key::Tab, NONE, KeyKind::Press, None, 8), b"\x1b[9u");
-        assert_eq!(kitty_event(Key::Backspace, NONE, KeyKind::Press, None, 8), b"\x1b[127u");
-        assert_eq!(kitty_event(Key::Escape, NONE, KeyKind::Press, None, 8), b"\x1b[27u");
-        assert_eq!(kitty_event(Key::Up, NONE, KeyKind::Press, None, 8), b"\x1b[57352u");
-        assert_eq!(kitty_event(Key::Left, NONE, KeyKind::Press, None, 8), b"\x1b[57350u");
-        assert_eq!(kitty_event(Key::Right, NONE, KeyKind::Press, None, 8), b"\x1b[57351u");
-        assert_eq!(kitty_event(Key::Down, NONE, KeyKind::Press, None, 8), b"\x1b[57353u");
-        assert_eq!(kitty_event(Key::Home, NONE, KeyKind::Press, None, 8), b"\x1b[57356u");
-        assert_eq!(kitty_event(Key::End, NONE, KeyKind::Press, None, 8), b"\x1b[57357u");
-        assert_eq!(kitty_event(Key::Insert, NONE, KeyKind::Press, None, 8), b"\x1b[57348u");
-        assert_eq!(kitty_event(Key::Delete, NONE, KeyKind::Press, None, 8), b"\x1b[57349u");
-        assert_eq!(kitty_event(Key::PageUp, NONE, KeyKind::Press, None, 8), b"\x1b[57354u");
-        assert_eq!(kitty_event(Key::PageDown, NONE, KeyKind::Press, None, 8), b"\x1b[57355u");
+        assert_eq!(
+            kitty_event(Key::Char('a'), NONE, KeyKind::Press, Some("a"), 8),
+            b"\x1b[97u"
+        );
+        assert_eq!(
+            kitty_event(Key::Enter, NONE, KeyKind::Press, None, 8),
+            b"\x1b[13u"
+        );
+        assert_eq!(
+            kitty_event(Key::Tab, NONE, KeyKind::Press, None, 8),
+            b"\x1b[9u"
+        );
+        assert_eq!(
+            kitty_event(Key::Backspace, NONE, KeyKind::Press, None, 8),
+            b"\x1b[127u"
+        );
+        assert_eq!(
+            kitty_event(Key::Escape, NONE, KeyKind::Press, None, 8),
+            b"\x1b[27u"
+        );
+        assert_eq!(
+            kitty_event(Key::Up, NONE, KeyKind::Press, None, 8),
+            b"\x1b[A"
+        );
+        assert_eq!(
+            kitty_event(Key::Left, NONE, KeyKind::Press, None, 8),
+            b"\x1b[D"
+        );
+        assert_eq!(
+            kitty_event(Key::Right, NONE, KeyKind::Press, None, 8),
+            b"\x1b[C"
+        );
+        assert_eq!(
+            kitty_event(Key::Down, NONE, KeyKind::Press, None, 8),
+            b"\x1b[B"
+        );
+        assert_eq!(
+            kitty_event(Key::Home, NONE, KeyKind::Press, None, 8),
+            b"\x1b[H"
+        );
+        assert_eq!(
+            kitty_event(Key::End, NONE, KeyKind::Press, None, 8),
+            b"\x1b[F"
+        );
+        assert_eq!(
+            kitty_event(Key::Insert, NONE, KeyKind::Press, None, 8),
+            b"\x1b[2~"
+        );
+        assert_eq!(
+            kitty_event(Key::Delete, NONE, KeyKind::Press, None, 8),
+            b"\x1b[3~"
+        );
+        assert_eq!(
+            kitty_event(Key::PageUp, NONE, KeyKind::Press, None, 8),
+            b"\x1b[5~"
+        );
+        assert_eq!(
+            kitty_event(Key::PageDown, NONE, KeyKind::Press, None, 8),
+            b"\x1b[6~"
+        );
+        // Modifiers + release events on functional keys.
+        assert_eq!(
+            kitty_event(Key::Up, CTRL, KeyKind::Release, None, 8 | 2),
+            b"\x1b[1;5:3A"
+        );
+        assert_eq!(
+            kitty_event(Key::Delete, SHIFT, KeyKind::Repeat, None, 8 | 2),
+            b"\x1b[3;2:2~"
+        );
     }
 
     #[test]
     fn kitty_flag8_function_keys() {
-        for n in 1..=4u8 {
-            assert_eq!(
-                kitty_event(Key::F(n), NONE, KeyKind::Press, None, 8),
-                format!("\x1b[{}u", 57363 + u32::from(n)).into_bytes(),
-                "F{n}"
-            );
-        }
-        assert_eq!(kitty_event(Key::F(12), NONE, KeyKind::Press, None, 8), b"\x1b[57375u");
-        assert_eq!(kitty_event(Key::F(10), NONE, KeyKind::Press, None, 8), b"\x1b[57373u");
+        assert_eq!(
+            kitty_event(Key::F(1), NONE, KeyKind::Press, None, 8),
+            b"\x1b[P"
+        );
+        assert_eq!(
+            kitty_event(Key::F(2), NONE, KeyKind::Press, None, 8),
+            b"\x1b[Q"
+        );
+        assert_eq!(
+            kitty_event(Key::F(3), NONE, KeyKind::Press, None, 8),
+            b"\x1b[13~"
+        );
+        assert_eq!(
+            kitty_event(Key::F(4), NONE, KeyKind::Press, None, 8),
+            b"\x1b[S"
+        );
+        assert_eq!(
+            kitty_event(Key::F(5), NONE, KeyKind::Press, None, 8),
+            b"\x1b[15~"
+        );
+        assert_eq!(
+            kitty_event(Key::F(10), NONE, KeyKind::Press, None, 8),
+            b"\x1b[21~"
+        );
+        assert_eq!(
+            kitty_event(Key::F(12), NONE, KeyKind::Press, None, 8),
+            b"\x1b[24~"
+        );
     }
 
     #[test]
@@ -1119,11 +1326,11 @@ mod tests {
         );
         assert_eq!(
             kitty_event(Key::Up, CTRL, KeyKind::Press, None, 8 | 2),
-            b"\x1b[57352;5:1u"
+            b"\x1b[1;5A"
         );
         assert_eq!(
             kitty_event(Key::Up, CTRL, KeyKind::Release, None, 8 | 2),
-            b"\x1b[57352;5:3u"
+            b"\x1b[1;5:3A"
         );
     }
 
@@ -1160,7 +1367,13 @@ mod tests {
         );
         // Release does not carry text.
         assert_eq!(
-            kitty_event(Key::Char('a'), NONE, KeyKind::Release, Some("a"), 8 | 16 | 2),
+            kitty_event(
+                Key::Char('a'),
+                NONE,
+                KeyKind::Release,
+                Some("a"),
+                8 | 16 | 2
+            ),
             b"\x1b[97;1:3u"
         );
     }
@@ -1176,7 +1389,10 @@ mod tests {
             kitty_event(Key::Char('a'), SHIFT, KeyKind::Press, Some("A"), 16),
             b"\x1b[97;2;65u"
         );
-        assert_eq!(kitty_event(Key::Enter, NONE, KeyKind::Press, None, 16), b"\r");
+        assert_eq!(
+            kitty_event(Key::Enter, NONE, KeyKind::Press, None, 16),
+            b"\r"
+        );
     }
 
     #[test]
@@ -1221,7 +1437,7 @@ mod tests {
         );
         assert_eq!(
             kitty_event(Key::Up, NONE, KeyKind::Release, None, flags),
-            b"\x1b[57352;1:3u"
+            b"\x1b[1;1:3A"
         );
     }
 
@@ -1303,15 +1519,36 @@ mod tests {
             Some(b"\x1b[<64;7;8M".to_vec())
         );
         assert_eq!(
-            mouse(MouseAction::Press, MouseButton::WheelDown, 7, 8, NONE, &modes),
+            mouse(
+                MouseAction::Press,
+                MouseButton::WheelDown,
+                7,
+                8,
+                NONE,
+                &modes
+            ),
             Some(b"\x1b[<65;7;8M".to_vec())
         );
         assert_eq!(
-            mouse(MouseAction::Press, MouseButton::WheelLeft, 7, 8, NONE, &modes),
+            mouse(
+                MouseAction::Press,
+                MouseButton::WheelLeft,
+                7,
+                8,
+                NONE,
+                &modes
+            ),
             Some(b"\x1b[<66;7;8M".to_vec())
         );
         assert_eq!(
-            mouse(MouseAction::Press, MouseButton::WheelRight, 7, 8, NONE, &modes),
+            mouse(
+                MouseAction::Press,
+                MouseButton::WheelRight,
+                7,
+                8,
+                NONE,
+                &modes
+            ),
             Some(b"\x1b[<67;7;8M".to_vec())
         );
     }
@@ -1332,7 +1569,14 @@ mod tests {
             Some(b"\x1b[<16;1;1M".to_vec())
         );
         assert_eq!(
-            mouse(MouseAction::Press, MouseButton::Left, 1, 1, CTRL_SHIFT, &modes),
+            mouse(
+                MouseAction::Press,
+                MouseButton::Left,
+                1,
+                1,
+                CTRL_SHIFT,
+                &modes
+            ),
             Some(b"\x1b[<20;1;1M".to_vec())
         );
     }
@@ -1422,7 +1666,14 @@ mod tests {
             Some(b"\x1b[M\x60\x21\x21".to_vec())
         );
         assert_eq!(
-            mouse(MouseAction::Press, MouseButton::WheelDown, 1, 1, NONE, &modes),
+            mouse(
+                MouseAction::Press,
+                MouseButton::WheelDown,
+                1,
+                1,
+                NONE,
+                &modes
+            ),
             Some(b"\x1b[M\x61\x21\x21".to_vec())
         );
     }
@@ -1435,7 +1686,14 @@ mod tests {
             Some(b"\x1b[M\x40\x21\x21".to_vec())
         );
         assert_eq!(
-            mouse(MouseAction::Motion, MouseButton::Left, 1, 1, NONE, &mouse_modes(MouseMode::Click, false)),
+            mouse(
+                MouseAction::Motion,
+                MouseButton::Left,
+                1,
+                1,
+                NONE,
+                &mouse_modes(MouseMode::Click, false)
+            ),
             None
         );
     }
@@ -1454,11 +1712,25 @@ mod tests {
     fn legacy_clamps_coordinates_to_223() {
         let modes = mouse_modes(MouseMode::Click, false);
         assert_eq!(
-            mouse(MouseAction::Press, MouseButton::Left, 500, 300, NONE, &modes),
+            mouse(
+                MouseAction::Press,
+                MouseButton::Left,
+                500,
+                300,
+                NONE,
+                &modes
+            ),
             Some(b"\x1b[M\x20\xff\xff".to_vec())
         );
         assert_eq!(
-            mouse(MouseAction::Press, MouseButton::Left, 223, 223, NONE, &modes),
+            mouse(
+                MouseAction::Press,
+                MouseButton::Left,
+                223,
+                223,
+                NONE,
+                &modes
+            ),
             Some(b"\x1b[M\x20\xff\xff".to_vec())
         );
         // SGR has no clamp.

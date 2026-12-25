@@ -3,7 +3,7 @@
 
 use std::io::{Read, Write};
 
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 pub use portable_pty::ExitStatus;
 
@@ -66,7 +66,8 @@ pub struct Pty {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     reader: Option<Box<dyn Read + Send>>,
-    writer: Box<dyn Write + Send>,
+    writer_tx: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
+    writer_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Pty {
@@ -98,9 +99,28 @@ impl Pty {
         drop(pair.slave);
 
         let reader = pair.master.try_clone_reader()?;
-        let writer = pair.master.take_writer()?;
+        let mut writer = pair.master.take_writer()?;
 
-        Ok(Pty { master: pair.master, child, reader: Some(reader), writer })
+        // Offload PTY writes onto a dedicated thread with a bounded queue so
+        // large pastes cannot freeze the UI thread.
+        let (writer_tx, writer_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(512);
+        let writer_thread = std::thread::Builder::new()
+            .name("littera-pty-writer".into())
+            .spawn(move || {
+                while let Ok(chunk) = writer_rx.recv() {
+                    if writer.write_all(&chunk).is_err() || writer.flush().is_err() {
+                        break;
+                    }
+                }
+            })?;
+
+        Ok(Pty {
+            master: pair.master,
+            child,
+            reader: Some(reader),
+            writer_tx: Some(writer_tx),
+            writer_thread: Some(writer_thread),
+        })
     }
 
     /// Take the output reader once (blocking reads).
@@ -109,8 +129,26 @@ impl Pty {
     }
 
     pub fn write_all(&mut self, data: &[u8]) -> std::io::Result<()> {
-        self.writer.write_all(data)?;
-        self.writer.flush()
+        if data.is_empty() {
+            return Ok(());
+        }
+        let Some(tx) = &self.writer_tx else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "pty writer closed",
+            ));
+        };
+        match tx.try_send(data.to_vec()) {
+            Ok(()) => Ok(()),
+            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "pty write queue full",
+            )),
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "pty writer closed",
+            )),
+        }
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) -> Result<()> {
@@ -141,5 +179,72 @@ impl Pty {
 
     pub fn size(&self) -> Option<(u16, u16)> {
         self.master.get_size().ok().map(|s| (s.cols, s.rows))
+    }
+}
+
+impl Drop for Pty {
+    fn drop(&mut self) {
+        // Terminate and reap the child BEFORE `writer` and `master` drop:
+        // portable-pty's Unix writer sends `\n` and EOT on drop, which would
+        // execute any half-typed command if the shell were still alive.
+        if matches!(self.child.try_wait(), Ok(Some(_))) {
+            return;
+        }
+
+        #[cfg(unix)]
+        {
+            const SIGHUP: i32 = 1;
+            const SIGKILL: i32 = 9;
+            unsafe extern "C" {
+                fn kill(pid: i32, sig: i32) -> i32;
+            }
+
+            let pgid = self
+                .master
+                .process_group_leader()
+                .or_else(|| self.child.process_id().map(|p| p as i32));
+            if let Some(pg) = pgid.filter(|&p| p > 0) {
+                unsafe {
+                    kill(-pg, SIGHUP);
+                }
+            }
+            if let Some(pid) = self.child.process_id().filter(|&p| p > 0) {
+                unsafe {
+                    kill(pid as i32, SIGHUP);
+                }
+            }
+
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+            loop {
+                if matches!(self.child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                if std::time::Instant::now() >= deadline {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+
+            if let Some(pg) = pgid.filter(|&p| p > 0) {
+                unsafe {
+                    kill(-pg, SIGKILL);
+                }
+            }
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+
+        #[cfg(not(unix))]
+        {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+
+        // Now that the child is dead and reaped, close the writer channel and
+        // join the writer thread so portable-pty's drop cannot affect a live shell.
+        drop(self.writer_tx.take());
+        if let Some(handle) = self.writer_thread.take() {
+            let _ = handle.join();
+        }
     }
 }

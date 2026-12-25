@@ -10,6 +10,11 @@ fn main() {
     println!("before: {}", rss());
     let fs = cosmic_text::FontSystem::new();
     println!("faces={} after: {}", fs.db().len(), rss());
-    let fams: Vec<_> = fs.db().faces().take(3).map(|f| format!("{:?}", f.families)).collect();
+    let fams: Vec<_> = fs
+        .db()
+        .faces()
+        .take(3)
+        .map(|f| format!("{:?}", f.families))
+        .collect();
     println!("sample: {:?}", fams);
 }

@@ -1,4 +1,4 @@
-use littera_hints::{label_for, press, scan, Hint, HintKind, HintPress, DEFAULT_ALPHABET};
+use littera_hints::{DEFAULT_ALPHABET, Hint, HintKind, HintPress, label_for, press, scan};
 use littera_select::Point;
 use littera_vt::Terminal;
 
@@ -78,7 +78,10 @@ fn url_trims_trailing_punctuation() {
 fn url_balanced_parentheses_are_kept() {
     let t = term_with("http://en.wikipedia.org/wiki/Foo_(bar)", 3, 60);
     let hints = scan_default(&t, &ALL);
-    assert_eq!(texts(&hints), vec!["http://en.wikipedia.org/wiki/Foo_(bar)"]);
+    assert_eq!(
+        texts(&hints),
+        vec!["http://en.wikipedia.org/wiki/Foo_(bar)"]
+    );
 }
 
 #[test]
@@ -283,11 +286,7 @@ fn plain_text_has_no_hints() {
 
 #[test]
 fn kinds_are_respected() {
-    let t = term_with(
-        "open http://a.com/x /tmp/file deadbeef 10.0.0.1",
-        3,
-        80,
-    );
+    let t = term_with("open http://a.com/x /tmp/file deadbeef 10.0.0.1", 3, 80);
     let urls = scan_default(&t, &[HintKind::Url]);
     assert_eq!(texts(&urls), vec!["http://a.com/x"]);
     let paths = scan_default(&t, &[HintKind::Path]);
@@ -303,11 +302,7 @@ fn kinds_are_respected() {
 
 #[test]
 fn order_is_by_line_then_column() {
-    let t = term_with(
-        "hash deadbeef /tmp/file http://a.com\r\ndeadbeef1",
-        4,
-        80,
-    );
+    let t = term_with("hash deadbeef /tmp/file http://a.com\r\ndeadbeef1", 4, 80);
     let hints = scan_default(&t, &ALL);
     assert_eq!(
         texts(&hints),
@@ -414,7 +409,7 @@ fn scan_assigns_labels_in_order() {
     let t = term_with("http://a.com http://b.com http://c.com", 3, 70);
     let hints = scan(&t, 0, 3, "ab", &[HintKind::Url]);
     let labels: Vec<&str> = hints.iter().map(|h| h.label.as_str()).collect();
-    assert_eq!(labels, vec!["a", "b", "ba"]);
+    assert_eq!(labels, vec!["aa", "ab", "ba"]);
 }
 
 // ------------------------------------------------------------ press

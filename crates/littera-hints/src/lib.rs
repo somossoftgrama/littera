@@ -55,7 +55,11 @@ pub fn scan(
     alphabet: &str,
     kinds: &[HintKind],
 ) -> Vec<Hint> {
-    let alpha = if alphabet.is_empty() { DEFAULT_ALPHABET } else { alphabet };
+    let alpha = if alphabet.is_empty() {
+        DEFAULT_ALPHABET
+    } else {
+        alphabet
+    };
     let mut out: Vec<Hint> = Vec::new();
 
     if kinds.is_empty() || rows == 0 {
@@ -129,8 +133,9 @@ pub fn scan(
         }
     }
 
+    let total = out.len();
     for (i, hint) in out.iter_mut().enumerate() {
-        hint.label = label_for(i, alpha);
+        hint.label = label_for_total(i, total, alpha);
     }
     out
 }
@@ -164,9 +169,43 @@ pub fn press(hints: &[Hint], typed: &str) -> HintPress {
     }
 }
 
+/// Uniform-length label for `index` out of `total` hints so no label is ever
+/// a prefix of another (e.g. with 18 hints on a 17-char alphabet, every label
+/// has 2 characters instead of mixing `f` and `fj`).
+pub fn label_for_total(index: usize, total: usize, alphabet: &str) -> String {
+    let alpha = if alphabet.is_empty() {
+        DEFAULT_ALPHABET
+    } else {
+        alphabet
+    };
+    let a: Vec<char> = alpha.chars().collect();
+    let n = a.len();
+    if n == 0 {
+        return String::new();
+    }
+    let width = if total <= n {
+        1
+    } else if total <= n.saturating_mul(n) {
+        2
+    } else {
+        3
+    };
+    let mut digits = vec![a[0]; width];
+    let mut rem = index;
+    for slot in digits.iter_mut().rev() {
+        *slot = a[rem % n];
+        rem /= n;
+    }
+    digits.into_iter().collect()
+}
+
 /// Label for a hint index: one or two characters from the alphabet.
 pub fn label_for(index: usize, alphabet: &str) -> String {
-    let alpha = if alphabet.is_empty() { DEFAULT_ALPHABET } else { alphabet };
+    let alpha = if alphabet.is_empty() {
+        DEFAULT_ALPHABET
+    } else {
+        alphabet
+    };
     let a: Vec<char> = alpha.chars().collect();
     let n = a.len();
     if n == 0 {
@@ -286,7 +325,10 @@ fn find_urls(chars: &[char]) -> Vec<Span> {
         j = trim_url_end(chars, content_start, j);
         let content = &chars[content_start..j];
         if !content.is_empty() && content.iter().any(|c| c.is_alphanumeric()) {
-            out.push(Span { start: i, end: j - 1 });
+            out.push(Span {
+                start: i,
+                end: j - 1,
+            });
             i = j;
         } else {
             i += 1;
@@ -360,7 +402,10 @@ fn find_paths(chars: &[char]) -> Vec<Span> {
         let content = &chars[content_start..j];
         let has_sep = chars[i..j].iter().any(|&c| c == '/' || c == '\\');
         if !content.is_empty() && has_sep {
-            out.push(Span { start: i, end: j - 1 });
+            out.push(Span {
+                start: i,
+                end: j - 1,
+            });
             i = j;
         } else {
             i += 1;
@@ -373,9 +418,7 @@ fn find_paths(chars: &[char]) -> Vec<Span> {
 fn path_prefix(chars: &[char], i: usize) -> Option<usize> {
     let c = chars[i];
     let prev = if i > 0 { Some(chars[i - 1]) } else { None };
-    let blocked_prev = |p: char| {
-        p.is_alphanumeric() || matches!(p, '/' | '\\' | '~' | '.')
-    };
+    let blocked_prev = |p: char| p.is_alphanumeric() || matches!(p, '/' | '\\' | '~' | '.');
     if prev.is_some_and(blocked_prev) {
         return None;
     }
@@ -490,7 +533,8 @@ fn parse_ipv4(chars: &[char], start: usize) -> Option<usize> {
     // dotted component.
     if pos < len {
         let n = chars[pos];
-        if n.is_alphanumeric() || (n == '.' && chars.get(pos + 1).is_some_and(|c| c.is_ascii_digit()))
+        if n.is_alphanumeric()
+            || (n == '.' && chars.get(pos + 1).is_some_and(|c| c.is_ascii_digit()))
         {
             return None;
         }

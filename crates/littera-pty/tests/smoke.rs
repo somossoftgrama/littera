@@ -7,7 +7,7 @@
 //! deadline: a blocked read must never hang the test run.
 
 use std::io::Read;
-use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use littera_pty::{Pty, PtyConfig};
@@ -69,7 +69,9 @@ mod unix {
     #[test]
     fn runs_a_command_and_streams_output() {
         let mut pty = match Pty::spawn(
-            PtyConfig::new("sh").args(["-c", "printf 'hola mundo\\n'; exit 3"]).size(40, 10),
+            PtyConfig::new("sh")
+                .args(["-c", "printf 'hola mundo\\n'; exit 3"])
+                .size(40, 10),
         ) {
             Ok(p) => p,
             Err(e) => {
@@ -87,12 +89,8 @@ mod unix {
 
     #[test]
     fn pty_size_is_reported_to_the_child() {
-        let mut pty = Pty::spawn(
-            PtyConfig::new("sh")
-                .args(["-c", "stty size"])
-                .size(57, 19),
-        )
-        .expect("spawn");
+        let mut pty =
+            Pty::spawn(PtyConfig::new("sh").args(["-c", "stty size"]).size(57, 19)).expect("spawn");
         let out = read_for(pty.take_reader().unwrap(), READ_TIMEOUT);
         let text = String::from_utf8_lossy(&out);
         assert!(text.contains("19 57"), "stty size said {text:?}");
@@ -138,6 +136,27 @@ mod unix {
         assert_eq!(wait_for_exit(&mut pty, READ_TIMEOUT), Some(0));
         assert!(start.elapsed() < Duration::from_secs(9));
     }
+
+    #[test]
+    fn dropping_pty_does_not_execute_unconfirmed_command() {
+        let marker =
+            std::env::temp_dir().join(format!("littera-p0-5-drop-test-{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+
+        let mut pty = Pty::spawn(PtyConfig::new("sh").size(80, 24)).expect("spawn");
+        let _reader = pty.take_reader().unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+        let cmd = format!("touch {}", marker.display());
+        // Write WITHOUT Enter, then drop the Pty immediately.
+        pty.write_all(cmd.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        drop(pty);
+        std::thread::sleep(Duration::from_millis(150));
+
+        let existed = marker.exists();
+        let _ = std::fs::remove_file(&marker);
+        assert!(!existed, "half-typed command was executed when Pty dropped");
+    }
 }
 
 #[cfg(windows)]
@@ -151,7 +170,9 @@ mod windows {
     #[test]
     fn conpty_spawns_and_reads_without_hanging() {
         let mut pty = match Pty::spawn(
-            PtyConfig::new("cmd.exe").args(["/C", "echo hola"]).size(80, 24),
+            PtyConfig::new("cmd.exe")
+                .args(["/C", "echo hola"])
+                .size(80, 24),
         ) {
             Ok(p) => p,
             Err(e) => {

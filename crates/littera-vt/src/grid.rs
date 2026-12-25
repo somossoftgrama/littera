@@ -135,15 +135,25 @@ impl Grid {
         for c in from..to {
             r.set(c, blank);
         }
+        if to >= self.cols {
+            r.wrapped = false;
+        }
         r.trim();
     }
 
-    /// Scroll the region up by `n` lines. Lines leaving the top go to history
-    /// when `push_history` is set (caller checks top == 0 and not alt screen).
-    /// Returns the number of lines dropped from the front of the buffer: lines
-    /// evicted by `history_limit`, or lines discarded when history is disabled
-    /// (`history_limit == 0`). Callers use it to shift absolute coordinates.
-    pub fn scroll_up(&mut self, n: usize, push_history: bool) -> usize {
+    fn blank_row(&self, blank: Cell) -> Row {
+        if blank.is_blank() {
+            Row::default()
+        } else {
+            Row {
+                cells: vec![blank; self.cols],
+                wrapped: false,
+            }
+        }
+    }
+
+    /// Scroll the region up by `n` lines, filling vacated rows with `blank`.
+    pub fn scroll_up_with(&mut self, n: usize, push_history: bool, blank: Cell) -> usize {
         let (top, bottom) = (self.top, self.bottom.min(self.rows.len() - 1));
         if top > bottom {
             return 0;
@@ -169,12 +179,22 @@ impl Grid {
                     dropped += 1;
                 }
             }
-            self.rows.insert(bottom, Row::default());
+            let fill = self.blank_row(blank);
+            self.rows.insert(bottom, fill);
         }
         dropped
     }
 
-    pub fn scroll_down(&mut self, n: usize) {
+    /// Scroll the region up by `n` lines. Lines leaving the top go to history
+    /// when `push_history` is set (caller checks top == 0 and not alt screen).
+    /// Returns the number of lines dropped from the front of the buffer: lines
+    /// evicted by `history_limit`, or lines discarded when history is disabled
+    /// (`history_limit == 0`). Callers use it to shift absolute coordinates.
+    pub fn scroll_up(&mut self, n: usize, push_history: bool) -> usize {
+        self.scroll_up_with(n, push_history, Cell::default())
+    }
+
+    pub fn scroll_down_with(&mut self, n: usize, blank: Cell) {
         let (top, bottom) = (self.top, self.bottom.min(self.rows.len() - 1));
         if top > bottom {
             return;
@@ -182,12 +202,17 @@ impl Grid {
         let n = n.min(bottom - top + 1);
         for _ in 0..n {
             self.rows.remove(bottom);
-            self.rows.insert(top, Row::default());
+            let fill = self.blank_row(blank);
+            self.rows.insert(top, fill);
         }
     }
 
-    /// IL: insert `n` blank lines at `at`, pushing lines below out of the region.
-    pub fn insert_lines(&mut self, at: usize, n: usize) {
+    pub fn scroll_down(&mut self, n: usize) {
+        self.scroll_down_with(n, Cell::default());
+    }
+
+    /// IL: insert `n` lines filled with `blank` at `at`, pushing lines below out of the region.
+    pub fn insert_lines_with(&mut self, at: usize, n: usize, blank: Cell) {
         let bottom = self.bottom.min(self.rows.len() - 1);
         if at < self.top || at > bottom {
             return;
@@ -195,12 +220,18 @@ impl Grid {
         let n = n.min(bottom - at + 1);
         for _ in 0..n {
             self.rows.remove(bottom);
-            self.rows.insert(at, Row::default());
+            let fill = self.blank_row(blank);
+            self.rows.insert(at, fill);
         }
     }
 
-    /// DL: delete `n` lines at `at`, pulling lines below up.
-    pub fn delete_lines(&mut self, at: usize, n: usize) {
+    /// IL: insert `n` blank lines at `at`, pushing lines below out of the region.
+    pub fn insert_lines(&mut self, at: usize, n: usize) {
+        self.insert_lines_with(at, n, Cell::default());
+    }
+
+    /// DL: delete `n` lines at `at`, pulling lines below up and filling with `blank`.
+    pub fn delete_lines_with(&mut self, at: usize, n: usize, blank: Cell) {
         let bottom = self.bottom.min(self.rows.len() - 1);
         if at < self.top || at > bottom {
             return;
@@ -208,8 +239,14 @@ impl Grid {
         let n = n.min(bottom - at + 1);
         for _ in 0..n {
             self.rows.remove(at);
-            self.rows.insert(bottom, Row::default());
+            let fill = self.blank_row(blank);
+            self.rows.insert(bottom, fill);
         }
+    }
+
+    /// DL: delete `n` lines at `at`, pulling lines below up.
+    pub fn delete_lines(&mut self, at: usize, n: usize) {
+        self.delete_lines_with(at, n, Cell::default());
     }
 
     pub fn insert_cells(&mut self, row: usize, col: usize, n: usize, blank: Cell) {
@@ -291,11 +328,20 @@ impl Grid {
         let new_cols = cols.max(1);
 
         // Trailing blank screen rows are padding, not content: they are
-        // dropped and regenerated at the bottom.
+        // dropped and regenerated at the bottom. Count the cursor row as
+        // content so a trailing blank line (e.g. after `\n` in `tail -f`)
+        // stays below the last printed line instead of overlapping it.
         let mut content_end: Option<usize> = None;
         for (i, row) in self.rows.iter().enumerate() {
             if !row.cells.is_empty() || row.wrapped {
                 content_end = Some(i);
+            }
+        }
+        if !self.history.is_empty() {
+            if let Some((r, _)) = cursor {
+                if r < self.rows.len() {
+                    content_end = Some(content_end.map_or(r, |e| e.max(r)));
+                }
             }
         }
         let screen_content = content_end.map(|e| e + 1).unwrap_or(0);
@@ -321,8 +367,8 @@ impl Grid {
             } else {
                 let screen_row = idx - hist_len;
                 let row = &self.rows[screen_row];
-                let is_cursor = cursor_in_content
-                    && cursor.map(|(r, _)| r == screen_row).unwrap_or(false);
+                let is_cursor =
+                    cursor_in_content && cursor.map(|(r, _)| r == screen_row).unwrap_or(false);
                 (row, is_cursor, cursor.map(|(_, c)| c).unwrap_or(0))
             };
 
@@ -368,7 +414,11 @@ impl Grid {
         let total = out.len();
         let mapped_cursor = if cursor_in_content {
             cursor_abs.and_then(|(abs_row, col, pending)| {
-                let history_start = if total >= new_rows { total - new_rows } else { 0 };
+                let history_start = if total >= new_rows {
+                    total - new_rows
+                } else {
+                    0
+                };
                 if abs_row < history_start {
                     // The cursor's logical line ended up in scrollback; keep
                     // it visible at the top edge.
@@ -456,7 +506,10 @@ fn wrap_into(
         let src_len = if width == 2 && has_cont { 2 } else { 1 };
 
         if !row_cells.is_empty() && row_cells.len() + phys > cols {
-            out.push(Row { cells: std::mem::take(&mut row_cells), wrapped: true });
+            out.push(Row {
+                cells: std::mem::take(&mut row_cells),
+                wrapped: true,
+            });
             row_in_line += 1;
         }
 
@@ -499,11 +552,18 @@ fn wrap_into(
                 dest = Some((row_in_line, end_col, end_pending));
             } else {
                 // Offset landed in a skipped gap (e.g. orphan continuation).
-                dest = Some((row_in_line, row_cells.len().min(cols.saturating_sub(1)), false));
+                dest = Some((
+                    row_in_line,
+                    row_cells.len().min(cols.saturating_sub(1)),
+                    false,
+                ));
             }
         }
     }
-    out.push(Row { cells: row_cells, wrapped: false });
+    out.push(Row {
+        cells: row_cells,
+        wrapped: false,
+    });
     dest
 }
 
@@ -545,5 +605,23 @@ mod tests {
         assert_eq!(g.row(0).get(0).ch, ' ');
         assert_eq!(g.row(0).get(1).ch, ' ');
         assert_eq!(g.row(0).get(2).ch, 'x');
+    }
+
+    #[test]
+    fn reflow_resize_preserves_trailing_cursor_line_with_history() {
+        let mut g = Grid::new(3, 10, 100);
+        let a = Attrs::default();
+        // Push 2 lines into history and put content on rows 0 and 1,
+        // leaving row 2 empty with the cursor on (2, 0) (like `tail -f`).
+        for ch in ['1', '2'] {
+            g.row_mut(0).set(0, Cell::new(ch, a));
+            g.scroll_up(1, true);
+        }
+        g.row_mut(0).set(0, Cell::new('A', a));
+        g.row_mut(1).set(0, Cell::new('B', a));
+        let (mapped, _) = g.reflow_resize(3, 12, Some((2, 0)));
+        assert_eq!(mapped, Some((2, 0, false)));
+        assert_eq!(g.row(1).get(0).ch, 'B');
+        assert!(g.row(2).is_empty(), "cursor row must stay blank below 'B'");
     }
 }

@@ -191,11 +191,7 @@ impl CellMetrics {
 /// Measure cell size, vertical metrics and baseline offset for a config at the
 /// given scale factor. Uses cosmic-text shaping for the horizontal advance and
 /// the primary face's real ascent/descent for vertical centering.
-fn measure_metrics(
-    font_system: &mut FontSystem,
-    config: &RenderConfig,
-    scale: f32,
-) -> CellMetrics {
+fn measure_metrics(font_system: &mut FontSystem, config: &RenderConfig, scale: f32) -> CellMetrics {
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {
@@ -245,13 +241,12 @@ fn measure_metrics(
     buffer.set_text("0123456789", &attrs, Shaping::Advanced, None);
     buffer.shape_until_scroll(font_system, false);
     let mut max_w = 0.0f32;
-    for run in buffer.layout_runs() {
+    if let Some(run) = buffer.layout_runs().next() {
         for glyph in run.glyphs {
             if glyph.w.is_finite() && glyph.w > max_w {
                 max_w = glyph.w;
             }
         }
-        break;
     }
     let cell_w = (if max_w > 0.0 {
         max_w
@@ -278,18 +273,13 @@ fn measure_metrics(
                 .faces()
                 .filter(|face| face.monospaced)
                 .find(|face| {
-                    face.families.iter().any(|(fam, _)| {
-                        preferred
-                            .iter()
-                            .any(|p| fam.eq_ignore_ascii_case(p))
-                    })
+                    face.families
+                        .iter()
+                        .any(|(fam, _)| preferred.iter().any(|p| fam.eq_ignore_ascii_case(p)))
                 })
                 .map(|face| face.id);
             if chosen.is_none() {
-                chosen = db
-                    .faces()
-                    .find(|face| face.monospaced)
-                    .map(|face| face.id);
+                chosen = db.faces().find(|face| face.monospaced).map(|face| face.id);
             }
             chosen
         })
@@ -306,15 +296,27 @@ fn measure_metrics(
                     if asc.is_finite() && desc.is_finite() && asc > 0.0 {
                         (asc, desc.max(0.0))
                     } else {
-                        (font_size_px * FALLBACK_ASCENT, font_size_px * FALLBACK_DESCENT)
+                        (
+                            font_size_px * FALLBACK_ASCENT,
+                            font_size_px * FALLBACK_DESCENT,
+                        )
                     }
                 } else {
-                    (font_size_px * FALLBACK_ASCENT, font_size_px * FALLBACK_DESCENT)
+                    (
+                        font_size_px * FALLBACK_ASCENT,
+                        font_size_px * FALLBACK_DESCENT,
+                    )
                 }
             }
-            None => (font_size_px * FALLBACK_ASCENT, font_size_px * FALLBACK_DESCENT),
+            None => (
+                font_size_px * FALLBACK_ASCENT,
+                font_size_px * FALLBACK_DESCENT,
+            ),
         },
-        None => (font_size_px * FALLBACK_ASCENT, font_size_px * FALLBACK_DESCENT),
+        None => (
+            font_size_px * FALLBACK_ASCENT,
+            font_size_px * FALLBACK_DESCENT,
+        ),
     };
 
     CellMetrics {
@@ -324,6 +326,74 @@ fn measure_metrics(
         ascent,
         descent,
     }
+}
+
+/// Shared layout of one tab slot in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TabSlot {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub cols: usize,
+    pub close_x: f32,
+    pub close_width: f32,
+}
+
+/// Compute tab bar slot geometry used by both rendering and pointer hit-testing.
+pub fn tab_bar_layout(
+    width: f32,
+    pad_y: f32,
+    bar_h: f32,
+    cell_w: f32,
+    count: usize,
+) -> Vec<TabSlot> {
+    if count == 0 || bar_h <= 0.0 || cell_w <= 0.0 || width <= 0.0 {
+        return Vec::new();
+    }
+    let slot_w = (width / count as f32).floor().max(cell_w);
+    let slot_cols = (slot_w / cell_w).floor() as usize;
+    let x_col = slot_cols.saturating_sub(2).max(1);
+    (0..count)
+        .map(|i| {
+            let x = i as f32 * slot_w;
+            let close_x = (x + x_col as f32 * cell_w).floor();
+            TabSlot {
+                x,
+                y: pad_y,
+                width: slot_w,
+                height: bar_h,
+                cols: slot_cols,
+                close_x,
+                close_width: cell_w,
+            }
+        })
+        .collect()
+}
+
+/// Hit-test physical `(x, y)` against `tab_bar_layout`.
+pub fn tab_bar_hit_test(
+    width: f32,
+    pad_y: f32,
+    bar_h: f32,
+    cell_w: f32,
+    count: usize,
+    x: f32,
+    y: f32,
+) -> Option<(usize, bool)> {
+    if bar_h <= 0.0 || y < pad_y || y >= pad_y + bar_h {
+        return None;
+    }
+    for (i, slot) in tab_bar_layout(width, pad_y, bar_h, cell_w, count)
+        .into_iter()
+        .enumerate()
+    {
+        if x >= slot.x && x < slot.x + slot.width {
+            let close = x >= slot.close_x && x < slot.close_x + slot.close_width;
+            return Some((i, close));
+        }
+    }
+    None
 }
 
 /// Number of columns and rows that fit in a surface of the given pixel size.
@@ -364,11 +434,7 @@ fn resolve_theme_color(c: Color, fallback: (u8, u8, u8)) -> (u8, u8, u8) {
 
 /// Resolve an indexed color: terminal palette override (OSC 4) first, then the
 /// theme palette for 0..15, then the built-in xterm ramp.
-fn resolve_indexed(
-    i: u8,
-    palette: &[(u8, u8, u8); 16],
-    term: &Terminal,
-) -> (u8, u8, u8) {
+fn resolve_indexed(i: u8, palette: &[(u8, u8, u8); 16], term: &Terminal) -> (u8, u8, u8) {
     if let Some(c) = term.palette_color(i) {
         match c.kind() {
             ColorKind::Rgb => return c.to_rgb(),
@@ -856,7 +922,11 @@ impl Renderer {
         if bar <= 0.0 {
             (cols, rows)
         } else {
-            (cols, rows.saturating_sub((bar / self.cell_h.max(1.0)).ceil() as usize).max(1))
+            (
+                cols,
+                rows.saturating_sub((bar / self.cell_h.max(1.0)).ceil() as usize)
+                    .max(1),
+            )
         }
     }
 
@@ -872,6 +942,28 @@ impl Renderer {
         } else {
             0.0
         }
+    }
+
+    /// Hit-test physical coordinates against the tab bar using the exact same
+    /// geometry as `draw`. Returns `(tab_index, over_close_button)`.
+    pub fn tab_bar_hit(
+        &self,
+        width_px: u32,
+        count: usize,
+        x: f64,
+        y: f64,
+    ) -> Option<(usize, bool)> {
+        let (_, pad_y) = self.padding();
+        let bar_h = self.tab_bar_height();
+        tab_bar_hit_test(
+            width_px as f32,
+            pad_y,
+            bar_h,
+            self.cell_w,
+            count,
+            x as f32,
+            y as f32,
+        )
     }
 
     // -- internal helpers ------------------------------------------------
@@ -1109,7 +1201,6 @@ impl Renderer {
         }
         if self.atlas_y + h > ATLAS_SIZE {
             self.atlas_full = true;
-            self.atlas_entries.insert(key, None);
             return None;
         }
         let ax = self.atlas_x;
@@ -1155,6 +1246,27 @@ impl Renderer {
     /// selection, search, cursor and the phase 2 chrome (footer, hints, tab bar).
     /// The app must have called `resize` with the target's size.
     pub fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target: &wgpu::TextureView,
+        term: &Terminal,
+        view: &ViewState,
+    ) -> FrameInfo {
+        if self.atlas_full {
+            self.reset_atlas();
+        }
+        let info = self.draw_once(device, queue, target, term, view);
+        if self.atlas_full {
+            // The glyph atlas filled mid-frame: clear it and redraw once so
+            // all currently visible glyphs are freshly cached and rendered.
+            self.reset_atlas();
+            return self.draw_once(device, queue, target, term, view);
+        }
+        info
+    }
+
+    fn draw_once(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1212,8 +1324,7 @@ impl Renderer {
         // Cursor relative to the viewport; `display_cursor` is None when the
         // view is scrolled away from the live screen.
         let cursor_pos: Option<(usize, usize)> = if view.cursor_visible && term.cursor.visible {
-            term.display_cursor()
-                .filter(|&(r, c)| r < rows && c < cols)
+            term.display_cursor().filter(|&(r, c)| r < rows && c < cols)
         } else {
             None
         };
@@ -1234,13 +1345,25 @@ impl Renderer {
             white_uv,
         );
 
-        let search = view.search.as_ref();
+        let last_line = first_line.saturating_add(rows);
+        let visible_matches: Vec<(Point, Point, bool)> = view
+            .search
+            .as_ref()
+            .map(|s| {
+                s.matches
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &(a, b))| b.line >= first_line && a.line < last_line)
+                    .map(|(i, &(a, b))| (a, b, s.focused == Some(i)))
+                    .collect()
+            })
+            .unwrap_or_default();
         let search_state = |line: usize, col: usize| -> u8 {
-            if let Some(s) = search {
+            if !visible_matches.is_empty() {
                 let p = Point { line, col };
-                for (i, &(a, b)) in s.matches.iter().enumerate() {
+                for &(a, b, focused) in &visible_matches {
                     if p >= a && p <= b {
-                        return if s.focused == Some(i) { 2 } else { 1 };
+                        return if focused { 2 } else { 1 };
                     }
                 }
             }
@@ -1360,10 +1483,8 @@ impl Renderer {
                                             let top = (gy + entry.dy) as f32;
                                             let u0 = entry.x as f32 / ATLAS_SIZE as f32;
                                             let v0 = entry.y as f32 / ATLAS_SIZE as f32;
-                                            let u1 =
-                                                (entry.x + entry.w) as f32 / ATLAS_SIZE as f32;
-                                            let v1 =
-                                                (entry.y + entry.h) as f32 / ATLAS_SIZE as f32;
+                                            let u1 = (entry.x + entry.w) as f32 / ATLAS_SIZE as f32;
+                                            let v1 = (entry.y + entry.h) as f32 / ATLAS_SIZE as f32;
                                             push_quad(
                                                 &mut verts,
                                                 width_f,
@@ -1692,14 +1813,14 @@ impl Renderer {
                     color_to_vertex(strip_bg, 1.0, srgb),
                     white_uv,
                 );
-                let n = bar.titles.len();
-                if n > 0 {
-                    let slot_w = (width_f / n as f32).floor().max(cell_w);
-                    let slot_cols = (slot_w / cell_w).floor() as usize;
+                let slots = tab_bar_layout(width_f, pad_y, bar_h, cell_w, bar.titles.len());
+                if !slots.is_empty() {
                     let baseline =
                         (pad_y + (bar_h - cell_h).max(0.0) * 0.5 + baseline_offset).round();
-                    for (i, title) in bar.titles.iter().enumerate() {
-                        let tx = i as f32 * slot_w;
+                    for (i, (title, slot)) in bar.titles.iter().zip(slots.iter()).enumerate() {
+                        let tx = slot.x;
+                        let slot_w = slot.width;
+                        let slot_cols = slot.cols;
                         let active = i == bar.active;
                         let tab_bg = if active {
                             mix_toward(theme.bg, theme.fg, 0.18)
@@ -1710,7 +1831,7 @@ impl Renderer {
                             &mut verts,
                             width_f,
                             height_f,
-                            (tx, pad_y, slot_w, bar_h),
+                            (tx, slot.y, slot_w, slot.height),
                             color_to_vertex(tab_bg, 1.0, srgb),
                             white_uv,
                         );
@@ -1719,7 +1840,7 @@ impl Renderer {
                                 &mut verts,
                                 width_f,
                                 height_f,
-                                (tx, pad_y + 2.0, 1.0, bar_h - 4.0),
+                                (tx, slot.y + 2.0, 1.0, slot.height - 4.0),
                                 color_to_vertex(mix_toward(strip_bg, theme.fg, 0.2), 1.0, srgb),
                                 white_uv,
                             );
@@ -1754,15 +1875,14 @@ impl Renderer {
                             title_color,
                             &mut info,
                         );
-                        let x_col = slot_cols.saturating_sub(2).max(1);
-                        let xpos = tx + x_col as f32 * cell_w;
+                        let xpos = slot.close_x;
                         let hovered = bar.close_hover == Some(i);
                         if hovered {
                             push_quad(
                                 &mut verts,
                                 width_f,
                                 height_f,
-                                (xpos.floor(), pad_y, cell_w, bar_h),
+                                (xpos, slot.y, slot.close_width, slot.height),
                                 selection_vertex,
                                 white_uv,
                             );
@@ -1919,13 +2039,22 @@ mod tests {
         assert_eq!(pal[1].to_rgb(), (0xcd, 0x00, 0x00));
         let resolved: [(u8, u8, u8); 16] = std::array::from_fn(|i| pal[i].to_rgb());
         let term = Terminal::new(1, 1);
-        assert_eq!(resolve_color(Color::DEFAULT, (1, 2, 3), &resolved, &term), (1, 2, 3));
-        assert_eq!(resolve_color(Color::indexed(1), (0, 0, 0), &resolved, &term), (0xcd, 0, 0));
+        assert_eq!(
+            resolve_color(Color::DEFAULT, (1, 2, 3), &resolved, &term),
+            (1, 2, 3)
+        );
+        assert_eq!(
+            resolve_color(Color::indexed(1), (0, 0, 0), &resolved, &term),
+            (0xcd, 0, 0)
+        );
         assert_eq!(
             resolve_color(Color::indexed(208), (0, 0, 0), &resolved, &term),
             littera_vt::indexed_rgb(208)
         );
-        assert_eq!(resolve_color(Color::rgb(9, 8, 7), (0, 0, 0), &resolved, &term), (9, 8, 7));
+        assert_eq!(
+            resolve_color(Color::rgb(9, 8, 7), (0, 0, 0), &resolved, &term),
+            (9, 8, 7)
+        );
         assert_eq!(mix_toward((0, 0, 0), (100, 100, 100), 0.5), (50, 50, 50));
     }
 
@@ -2018,9 +2147,8 @@ mod tests {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: None,
-        });
+        let mut encoder =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target,
@@ -2072,7 +2200,10 @@ mod tests {
                 }
             }
         }
-        assert!(non_bg > 200, "render is blank ({non_bg} non-background pixels)");
+        assert!(
+            non_bg > 200,
+            "render is blank ({non_bg} non-background pixels)"
+        );
         assert!(fg_like > 0, "no pixels close to the text color");
     }
 
@@ -2105,7 +2236,10 @@ mod tests {
                 fg_like += 1;
             }
         }
-        assert!(non_bg > 1000, "png is blank ({non_bg} non-background pixels)");
+        assert!(
+            non_bg > 1000,
+            "png is blank ({non_bg} non-background pixels)"
+        );
         assert!(fg_like > 0, "png has no pixels close to the text color");
     }
     // ------------------------------------------------------------------
@@ -2187,9 +2321,8 @@ mod tests {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: None,
-        });
+        let mut encoder =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &target,
@@ -2331,7 +2464,12 @@ mod tests {
         assert!(renderer_metrics.cell_w > m0.cell_w);
     }
 
-    fn glyph_bbox(frame: &Frame, width: u32, height: u32, bg: (u8, u8, u8)) -> (u32, u32, u32, u32) {
+    fn glyph_bbox(
+        frame: &Frame,
+        width: u32,
+        height: u32,
+        bg: (u8, u8, u8),
+    ) -> (u32, u32, u32, u32) {
         let mut min_x = width;
         let mut min_y = height;
         let mut max_x = 0u32;
@@ -2407,7 +2545,10 @@ mod tests {
         assert_eq!(resolve_cell_fg(&plain, &theme, &term, true), normal);
         let mut high = cell;
         high.attrs.fg = Color::indexed(10);
-        assert_eq!(resolve_cell_fg(&high, &theme, &term, true), littera_vt::indexed_rgb(10));
+        assert_eq!(
+            resolve_cell_fg(&high, &theme, &term, true),
+            littera_vt::indexed_rgb(10)
+        );
     }
 
     #[test]
@@ -2454,8 +2595,14 @@ mod tests {
         assert!(covers(&corner, 2.0, 15.0), "left vertical missing");
         assert!(covers(&corner, 7.5, 4.0), "upper horizontal missing");
         assert!(covers(&corner, 7.5, 12.0), "lower horizontal missing");
-        assert!(!covers(&corner, 7.5, 15.0), "right vertical must stop at the corner");
-        assert!(!covers(&corner, 1.2, 12.0), "lower line must start at cx + off");
+        assert!(
+            !covers(&corner, 7.5, 15.0),
+            "right vertical must stop at the corner"
+        );
+        assert!(
+            !covers(&corner, 1.2, 12.0),
+            "lower line must start at cx + off"
+        );
 
         // Arcs: quarter ellipse through the cell edge midpoints.
         let sin15 = 15.0f32.to_radians().sin();
@@ -2467,13 +2614,19 @@ mod tests {
             ('╰', 1.0, -1.0),
         ] {
             let verts = geom_verts(ch, fg, bg);
-            let mid_x = 4.0 + sx * 4.0 * 0.70710678;
-            let mid_y = 8.0 + sy * 8.0 * 0.70710678;
+            let mid_x = 4.0 + sx * 4.0 * std::f32::consts::FRAC_1_SQRT_2;
+            let mid_y = 8.0 + sy * 8.0 * std::f32::consts::FRAC_1_SQRT_2;
             assert!(covers(&verts, mid_x, mid_y), "arc {ch:?} midpoint missing");
             let edge_x = 4.0 + sx * 4.0 * sin15;
             let edge_y = 8.0 + sy * 8.0 * cos15;
-            assert!(covers(&verts, edge_x, edge_y), "arc {ch:?} edge point missing");
-            assert!(!covers(&verts, 4.0 - sx * 3.0, 8.0 - sy * 6.0), "arc {ch:?} fills its outer corner");
+            assert!(
+                covers(&verts, edge_x, edge_y),
+                "arc {ch:?} edge point missing"
+            );
+            assert!(
+                !covers(&verts, 4.0 - sx * 3.0, 8.0 - sy * 6.0),
+                "arc {ch:?} fills its outer corner"
+            );
         }
 
         // Diagonals and plain text fall back to the font.
@@ -2564,9 +2717,13 @@ mod tests {
         let tri_l = geom_verts('\u{e0b2}', fg, bg);
         assert!(covers(&tri_l, 7.0, 8.0) && covers(&tri_l, 1.0, 8.0) && !covers(&tri_l, 1.0, 1.0));
         let chev_r = geom_verts('\u{e0b1}', fg, bg);
-        assert!(covers(&chev_r, 1.0, 3.0) && covers(&chev_r, 1.0, 13.0) && !covers(&chev_r, 1.0, 8.0));
+        assert!(
+            covers(&chev_r, 1.0, 3.0) && covers(&chev_r, 1.0, 13.0) && !covers(&chev_r, 1.0, 8.0)
+        );
         let chev_l = geom_verts('\u{e0b3}', fg, bg);
-        assert!(covers(&chev_l, 7.0, 3.0) && covers(&chev_l, 7.0, 13.0) && !covers(&chev_l, 7.0, 8.0));
+        assert!(
+            covers(&chev_l, 7.0, 3.0) && covers(&chev_l, 7.0, 13.0) && !covers(&chev_l, 7.0, 8.0)
+        );
     }
 
     #[test]
@@ -2823,8 +2980,9 @@ mod tests {
         let (cols, rows) = renderer.grid_size(width, height);
         assert!(rows >= 5);
         let mut term = Terminal::new(rows, cols);
-        // Cursor ends at row 2, col 5 (blank cell).
-        term.feed(b"hello world\r\nsecond line\x1b[3;6H");
+        // Cursor ends at row 2, col 5 (blank cell). Keep cols 2..=4 blank so
+        // the underline check does not depend on any font's ascender height.
+        term.feed(b"he   world\r\nsecond line\x1b[3;6H");
         term.cursor.visible = true;
         let (pad_x, pad_y) = renderer.padding();
         let (cw, ch) = renderer.cell_size();
@@ -2836,7 +2994,7 @@ mod tests {
             hints: vec![HintLabel {
                 start: Point { line: 0, col: 0 },
                 end: Point { line: 0, col: 4 },
-                label: "ab".to_string(),
+                label: "ac".to_string(),
             }],
             vi_cursor: Some(Point { line: 1, col: 0 }),
             ..Default::default()
@@ -2844,7 +3002,7 @@ mod tests {
         let frame = render_frame(&device, &queue, width, height, &mut renderer, &term, &view);
 
         // Hint label background (cursor color) covers the label cells.
-        let py = (pad_y + 1.0).floor() as u32;
+        let py = pad_y.floor() as u32;
         let lx = (pad_x + 1.0).floor() as u32;
         let l0 = frame.pixel(lx, py);
         assert!(
@@ -2913,7 +3071,10 @@ mod tests {
             near(filled, rt.cursor),
             "focused block cursor {filled:?} should be solid cursor color"
         );
-        let vi = frame2.pixel((pad_x + 1.0).floor() as u32, (pad_y + ch + 1.0).floor() as u32);
+        let vi = frame2.pixel(
+            (pad_x + 1.0).floor() as u32,
+            (pad_y + ch + 1.0).floor() as u32,
+        );
         let mix = |a: u8, b: u8| -> u8 {
             let la = srgb_channel_to_linear(a);
             let lb = srgb_channel_to_linear(b);
@@ -2955,11 +3116,12 @@ mod tests {
         let moved = term.scroll_display(50);
         let offset = term.display_offset();
         if moved {
-            assert_eq!(offset, 50, "scroll_display(50) must report a 50-line offset");
-        } else {
-            eprintln!(
-                "scroll_display is still a stub in littera-vt; checking the live view only"
+            assert_eq!(
+                offset, 50,
+                "scroll_display(50) must report a 50-line offset"
             );
+        } else {
+            eprintln!("scroll_display is still a stub in littera-vt; checking the live view only");
         }
         let first_line = term.history_len() - offset;
         if moved {
@@ -2987,5 +3149,31 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn tab_bar_hit_test_matches_drawn_slots() {
+        let slots = tab_bar_layout(900.0, 6.0, 26.0, 9.0, 2);
+        assert_eq!(slots.len(), 2);
+        assert_eq!(slots[0].x, 0.0);
+        assert_eq!(slots[0].width, 450.0);
+        assert_eq!(slots[1].x, 450.0);
+        // Above pad_y misses the bar.
+        assert_eq!(tab_bar_hit_test(900.0, 6.0, 26.0, 9.0, 2, 100.0, 2.0), None);
+        // Middle of tab 0 activates tab 0, NOT close.
+        assert_eq!(
+            tab_bar_hit_test(900.0, 6.0, 26.0, 9.0, 2, 225.0, 15.0),
+            Some((0, false))
+        );
+        // Exact close cell of tab 0 hits close.
+        assert_eq!(
+            tab_bar_hit_test(900.0, 6.0, 26.0, 9.0, 2, slots[0].close_x + 1.0, 15.0),
+            Some((0, true))
+        );
+        // Middle of tab 1 activates tab 1.
+        assert_eq!(
+            tab_bar_hit_test(900.0, 6.0, 26.0, 9.0, 2, 600.0, 15.0),
+            Some((1, false))
+        );
     }
 }

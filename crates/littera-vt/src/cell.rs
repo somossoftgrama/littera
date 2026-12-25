@@ -16,17 +16,29 @@ pub struct Cell {
 
 impl Cell {
     pub fn new(ch: char, attrs: Attrs) -> Cell {
-        Cell { ch, attrs, cluster: 0 }
+        Cell {
+            ch,
+            attrs,
+            cluster: 0,
+        }
     }
 
     /// Blank cell with the given attributes (background color matters for BCE).
     pub fn blank(attrs: Attrs) -> Cell {
-        Cell { ch: ' ', attrs, cluster: 0 }
+        Cell {
+            ch: ' ',
+            attrs,
+            cluster: 0,
+        }
     }
 
     /// Right half of a wide character.
     pub fn continuation(attrs: Attrs) -> Cell {
-        Cell { ch: CONT, attrs, cluster: 0 }
+        Cell {
+            ch: CONT,
+            attrs,
+            cluster: 0,
+        }
     }
 
     pub fn is_continuation(&self) -> bool {
@@ -40,12 +52,20 @@ impl Cell {
 
 impl Default for Cell {
     fn default() -> Self {
-        Cell { ch: ' ', attrs: Attrs::default(), cluster: 0 }
+        Cell {
+            ch: ' ',
+            attrs: Attrs::default(),
+            cluster: 0,
+        }
     }
 }
 
 impl std::fmt::Debug for Cell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Cell({:?}, {:?}, cluster={})", self.ch, self.attrs, self.cluster)
+        write!(
+            f,
+            "Cell({:?}, {:?}, cluster={})",
+            self.ch, self.attrs, self.cluster
+        )
     }
 }

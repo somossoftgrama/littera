@@ -143,7 +143,10 @@ fn word_at_with_does_not_cross_rows() {
 #[test]
 fn word_at_with_in_history_uses_absolute_lines() {
     let mut t = term(3, 20);
-    feed(&mut t, "one/two\r\nthree/four\r\nfive/six\r\nseven/eight\r\nnine/ten");
+    feed(
+        &mut t,
+        "one/two\r\nthree/four\r\nfive/six\r\nseven/eight\r\nnine/ten",
+    );
     assert_eq!(t.history_len(), 2);
     let hist = Selection::word_at_with(&t, p(1, 3), "/").unwrap();
     assert_eq!(hist, linear(p(1, 0), p(1, 4)));

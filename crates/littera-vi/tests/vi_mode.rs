@@ -397,7 +397,14 @@ fn ctrl_v_selects_a_block() {
     press(&mut vi, 'l', &t);
     press(&mut vi, 'j', &t);
     let sel = vi.selection().unwrap();
-    assert_eq!(sel, Selection::new(Point { line: 0, col: 2 }, Point { line: 1, col: 3 }, SelectionKind::Block));
+    assert_eq!(
+        sel,
+        Selection::new(
+            Point { line: 0, col: 2 },
+            Point { line: 1, col: 3 },
+            SelectionKind::Block
+        )
+    );
 }
 
 #[test]
@@ -444,8 +451,14 @@ fn escape_without_selection_returns_exit() {
 fn slash_and_question_request_search_direction() {
     let mut t = mk(2, 10, &["abc"]);
     let mut vi = vi_at(&mut t, 0, 0);
-    assert_eq!(press(&mut vi, '/', &t), ViAction::Search { backwards: false });
-    assert_eq!(press(&mut vi, '?', &t), ViAction::Search { backwards: true });
+    assert_eq!(
+        press(&mut vi, '/', &t),
+        ViAction::Search { backwards: false }
+    );
+    assert_eq!(
+        press(&mut vi, '?', &t),
+        ViAction::Search { backwards: true }
+    );
     assert_eq!(pos(&vi), Point { line: 0, col: 0 });
 }
 

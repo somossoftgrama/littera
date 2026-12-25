@@ -135,8 +135,14 @@ fn word_selection(term: &Terminal, p: Point, is_word: impl Fn(char) -> bool) -> 
     }
 
     Some(Selection {
-        start: Point { line: p.line, col: start },
-        end: Point { line: p.line, col: end },
+        start: Point {
+            line: p.line,
+            col: start,
+        },
+        end: Point {
+            line: p.line,
+            col: end,
+        },
         kind: SelectionKind::Linear,
     })
 }
@@ -145,7 +151,11 @@ impl Selection {
     /// Build a selection from the drag anchor and the current focus; the
     /// result is normalized so `start <= end`.
     pub fn new(anchor: Point, focus: Point, kind: SelectionKind) -> Selection {
-        let (start, end) = if anchor <= focus { (anchor, focus) } else { (focus, anchor) };
+        let (start, end) = if anchor <= focus {
+            (anchor, focus)
+        } else {
+            (focus, anchor)
+        };
         Selection { start, end, kind }
     }
 
@@ -159,10 +169,7 @@ impl Selection {
         match self.kind {
             SelectionKind::Block => {
                 let (c0, c1) = minmax(self.start.col, self.end.col);
-                p.line >= self.start.line
-                    && p.line <= self.end.line
-                    && p.col >= c0
-                    && p.col <= c1
+                p.line >= self.start.line && p.line <= self.end.line && p.col >= c0 && p.col <= c1
             }
             SelectionKind::Linear => {
                 if p.line < self.start.line || p.line > self.end.line {
@@ -193,15 +200,26 @@ impl Selection {
                     let Some(row) = term.row_abs(line) else {
                         break;
                     };
-                    let from = if line == self.start.line { self.start.col } else { 0 }.min(last_col);
+                    let from = if line == self.start.line {
+                        self.start.col
+                    } else {
+                        0
+                    }
+                    .min(last_col);
                     let to = if line == self.end.line {
                         self.end.col.min(last_col)
+                    } else if row.wrapped {
+                        // Preserve trailing spaces at the wrap boundary (Row::trim
+                        // drops trailing default cells even on wrapped lines).
+                        last_col
                     } else {
                         row.len().saturating_sub(1).min(last_col)
                     };
                     let seg = row_segment(term, row, from, to);
-                    out.push_str(seg.trim_end_matches(' '));
-                    if !row.wrapped {
+                    if row.wrapped {
+                        out.push_str(&seg);
+                    } else {
+                        out.push_str(seg.trim_end_matches(' '));
                         out.push('\n');
                     }
                 }
@@ -270,8 +288,14 @@ impl Selection {
         }
 
         Some(Selection {
-            start: Point { line: first, col: 0 },
-            end: Point { line: last, col: end_col },
+            start: Point {
+                line: first,
+                col: 0,
+            },
+            end: Point {
+                line: last,
+                col: end_col,
+            },
             kind: SelectionKind::Linear,
         })
     }
@@ -398,7 +422,11 @@ fn find_rows(
     if needle.is_empty() || needle.chars().all(char::is_whitespace) {
         return out;
     }
-    let needle = if case_sensitive { needle.to_string() } else { needle.to_lowercase() };
+    let needle = if case_sensitive {
+        needle.to_string()
+    } else {
+        needle.to_lowercase()
+    };
     let end = match rows {
         Some(n) => first_line.saturating_add(n),
         None => usize::MAX,
@@ -437,8 +465,24 @@ mod tests {
 
     #[test]
     fn selection_normalizes() {
-        let s = Selection::new(Point { line: 5, col: 2 }, Point { line: 1, col: 7 }, SelectionKind::Linear);
+        let s = Selection::new(
+            Point { line: 5, col: 2 },
+            Point { line: 1, col: 7 },
+            SelectionKind::Linear,
+        );
         assert_eq!(s.start, Point { line: 1, col: 7 });
         assert_eq!(s.end, Point { line: 5, col: 2 });
+    }
+
+    #[test]
+    fn wrapped_line_preserves_trailing_space() {
+        let mut t = Terminal::with_history(3, 6, 10);
+        t.feed(b"hello world");
+        let s = Selection::new(
+            Point { line: 0, col: 0 },
+            Point { line: 1, col: 4 },
+            SelectionKind::Linear,
+        );
+        assert_eq!(s.text(&t), "hello world");
     }
 }

@@ -13,7 +13,7 @@ pub mod terminal;
 
 pub use attrs::{Attrs, Underline};
 pub use cell::Cell;
-pub use color::{indexed_rgb, Color};
+pub use color::{Color, indexed_rgb};
 pub use grid::{Grid, Row};
-pub use modes::{MouseMode, Modes};
+pub use modes::{Modes, MouseMode};
 pub use terminal::{ClipboardReq, Cursor, CursorShape, PromptMark, Terminal};

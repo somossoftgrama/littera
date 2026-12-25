@@ -1,4 +1,4 @@
-use littera_select::{find_all, find_next, Match, Point};
+use littera_select::{Match, Point, find_all, find_next};
 use littera_vt::Terminal;
 
 fn term(rows: usize, cols: usize) -> Terminal {
@@ -117,7 +117,14 @@ fn find_all_uses_absolute_lines_with_history() {
     assert_eq!(t.history_len(), 2);
     assert_eq!(
         find_all(&t, "a", true),
-        vec![m(0, 0, 1), m(0, 4, 5), m(1, 3, 4), m(2, 1, 2), m(2, 4, 5), m(3, 4, 5)]
+        vec![
+            m(0, 0, 1),
+            m(0, 4, 5),
+            m(1, 3, 4),
+            m(2, 1, 2),
+            m(2, 4, 5),
+            m(3, 4, 5)
+        ]
     );
 }
 
@@ -180,14 +187,20 @@ fn find_all_is_non_overlapping() {
 fn find_next_forward_finds_next_match() {
     let mut t = term(3, 20);
     feed(&mut t, "foo bar foo");
-    assert_eq!(find_next(&t, "foo", p(0, 4), false, true), Some(m(0, 8, 11)));
+    assert_eq!(
+        find_next(&t, "foo", p(0, 4), false, true),
+        Some(m(0, 8, 11))
+    );
 }
 
 #[test]
 fn find_next_forward_returns_match_exactly_at_from() {
     let mut t = term(3, 20);
     feed(&mut t, "foo bar foo");
-    assert_eq!(find_next(&t, "foo", p(0, 8), false, true), Some(m(0, 8, 11)));
+    assert_eq!(
+        find_next(&t, "foo", p(0, 8), false, true),
+        Some(m(0, 8, 11))
+    );
     assert_eq!(find_next(&t, "foo", p(0, 0), false, true), Some(m(0, 0, 3)));
 }
 
@@ -260,9 +273,18 @@ fn find_next_empty_needle_returns_none() {
 fn find_next_respects_case_sensitivity() {
     let mut t = term(3, 20);
     feed(&mut t, "Foo foo FOO");
-    assert_eq!(find_next(&t, "FOO", p(0, 0), false, true), Some(m(0, 8, 11)));
-    assert_eq!(find_next(&t, "FOO", p(0, 0), false, false), Some(m(0, 0, 3)));
-    assert_eq!(find_next(&t, "foo", p(0, 5), false, false), Some(m(0, 8, 11)));
+    assert_eq!(
+        find_next(&t, "FOO", p(0, 0), false, true),
+        Some(m(0, 8, 11))
+    );
+    assert_eq!(
+        find_next(&t, "FOO", p(0, 0), false, false),
+        Some(m(0, 0, 3))
+    );
+    assert_eq!(
+        find_next(&t, "foo", p(0, 5), false, false),
+        Some(m(0, 8, 11))
+    );
     assert_eq!(find_next(&t, "foo", p(0, 5), false, true), Some(m(0, 4, 7)));
 }
 
@@ -277,8 +299,17 @@ fn find_next_uses_absolute_lines_with_history() {
     assert_eq!(find_next(&t, "o", p(2, 1), false, true), Some(m(3, 1, 2)));
     assert_eq!(find_next(&t, "o", p(3, 1), false, true), Some(m(3, 1, 2)));
     assert_eq!(find_next(&t, "o", p(3, 2), false, true), Some(m(1, 2, 3)));
-    assert_eq!(find_next(&t, "three", p(0, 0), true, true), Some(m(0, 0, 5)));
-    assert_eq!(find_next(&t, "three", p(4, 4), true, true), Some(m(0, 0, 5)));
+    assert_eq!(
+        find_next(&t, "three", p(0, 0), true, true),
+        Some(m(0, 0, 5))
+    );
+    assert_eq!(
+        find_next(&t, "three", p(4, 4), true, true),
+        Some(m(0, 0, 5))
+    );
     assert_eq!(find_next(&t, "four", p(0, 0), true, true), Some(m(3, 0, 4)));
-    assert_eq!(find_next(&t, "four", p(0, 0), false, true), Some(m(3, 0, 4)));
+    assert_eq!(
+        find_next(&t, "four", p(0, 0), false, true),
+        Some(m(3, 0, 4))
+    );
 }

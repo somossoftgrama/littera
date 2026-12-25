@@ -60,6 +60,10 @@ impl Attrs {
 
 impl std::fmt::Debug for Attrs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Attrs{{fg:{:?}, bg:{:?}, flags:{:#06x}, ul:{:?}}}", self.fg, self.bg, self.flags, self.underline)
+        write!(
+            f,
+            "Attrs{{fg:{:?}, bg:{:?}, flags:{:#06x}, ul:{:?}}}",
+            self.fg, self.bg, self.flags, self.underline
+        )
     }
 }

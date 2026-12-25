@@ -23,7 +23,9 @@ pub enum ViAction {
     /// Open the URL under the cursor with the system opener.
     OpenUrl(String),
     /// The app should open its search footer in this direction.
-    Search { backwards: bool },
+    Search {
+        backwards: bool,
+    },
     SearchNext,
     SearchPrevious,
 }
@@ -237,28 +239,26 @@ impl ViMode {
 
     /// Absolute cursor position while active.
     pub fn cursor(&self) -> Option<Point> {
-        if self.active {
-            self.cursor
-        } else {
-            None
+        if self.active { self.cursor } else { None }
+    }
+
+    /// Move the vi cursor to `point` (clamped to the terminal) and update any
+    /// active selection. No-op when vi mode is inactive.
+    pub fn set_cursor(&mut self, point: Point, term: &Terminal) {
+        if !self.active {
+            return;
         }
+        self.cursor = Some(clamp_point(term, point));
+        self.refresh_selection(term);
     }
 
     /// Current selection while active.
     pub fn selection(&self) -> Option<Selection> {
-        if self.active {
-            self.selection
-        } else {
-            None
-        }
+        if self.active { self.selection } else { None }
     }
 
     pub fn selection_mode(&self) -> Option<SelectionMode> {
-        if self.active {
-            self.sel_mode
-        } else {
-            None
-        }
+        if self.active { self.sel_mode } else { None }
     }
 
     /// Handle one key while in vi mode.
@@ -291,7 +291,14 @@ impl ViMode {
 
         // Non-character keys: arrows, paging and line ends.
         match key {
-            Key::Left => return self.move_with(term, |_t, p| Some(Point { col: p.col.saturating_sub(1), ..p })),
+            Key::Left => {
+                return self.move_with(term, |_t, p| {
+                    Some(Point {
+                        col: p.col.saturating_sub(1),
+                        ..p
+                    })
+                });
+            }
             Key::Right => {
                 let max = term.cols().saturating_sub(1);
                 return self.move_with(term, |_, p| {
@@ -301,7 +308,14 @@ impl ViMode {
                     })
                 });
             }
-            Key::Up => return self.move_with(term, |_t, p| Some(Point { line: p.line.saturating_sub(1), ..p })),
+            Key::Up => {
+                return self.move_with(term, |_t, p| {
+                    Some(Point {
+                        line: p.line.saturating_sub(1),
+                        ..p
+                    })
+                });
+            }
             Key::Down => {
                 let max = total_lines(term) - 1;
                 return self.move_with(term, |_, p| {
@@ -509,9 +523,7 @@ impl ViMode {
     }
 
     fn move_to_col(&mut self, term: &Terminal, col: usize) -> ViAction {
-        self.move_with(term, |t, p| {
-            Some(clamp_point(t, Point { col, ..p }))
-        })
+        self.move_with(term, |t, p| Some(clamp_point(t, Point { col, ..p })))
     }
 
     fn move_caret(&mut self, term: &Terminal) -> ViAction {
@@ -573,15 +585,12 @@ impl ViMode {
     fn refresh_selection(&mut self, term: &Terminal) {
         if let (Some(anchor), Some(mode), Some(focus)) = (self.anchor, self.sel_mode, self.cursor) {
             self.selection = match mode {
-                SelectionMode::Char => {
-                    Some(Selection::new(anchor, focus, SelectionKind::Linear))
-                }
+                SelectionMode::Char => Some(Selection::new(anchor, focus, SelectionKind::Linear)),
                 SelectionMode::Block => Some(Selection::new(anchor, focus, SelectionKind::Block)),
                 SelectionMode::Line => line_selection(term, anchor, focus),
             };
             if self.selection.is_none() {
-                self.selection =
-                    Some(Selection::new(anchor, focus, selection_kind(mode)));
+                self.selection = Some(Selection::new(anchor, focus, selection_kind(mode)));
             }
         } else {
             self.selection = None;
@@ -778,5 +787,17 @@ mod tests {
         let vi = ViMode::new();
         assert!(!vi.active());
         assert!(vi.cursor().is_none());
+    }
+
+    #[test]
+    fn set_cursor_moves_and_clamps_when_active() {
+        let mut t = Terminal::with_history(4, 10, 10);
+        t.feed(b"one\r\ntwo\r\nthree");
+        let mut vi = ViMode::new();
+        vi.enter(&t);
+        vi.set_cursor(Point { line: 1, col: 2 }, &t);
+        assert_eq!(vi.cursor(), Some(Point { line: 1, col: 2 }));
+        vi.set_cursor(Point { line: 99, col: 99 }, &t);
+        assert_eq!(vi.cursor(), Some(Point { line: 3, col: 9 }));
     }
 }

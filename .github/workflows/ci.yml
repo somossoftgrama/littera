@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -237,6 +237,9 @@ jobs:
           key: ${{ runner.os }}-universal-cargo-build-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-universal-cargo-build-
+
+      - name: Run workspace tests
+        run: cargo test --workspace
 
       - name: Build Universal macOS .app and .dmg
         run: bash scripts/package-macos.sh

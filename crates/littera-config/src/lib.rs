@@ -35,7 +35,9 @@ impl Default for FontConfig {
     fn default() -> Self {
         #[cfg(windows)]
         let family = vec!["Cascadia Mono".into(), "Cascadia Code".into()];
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        let family = vec!["SF Mono".into(), "Menlo".into()];
+        #[cfg(not(any(windows, target_os = "macos")))]
         let family = Vec::new();
         FontConfig {
             family,
@@ -926,6 +928,17 @@ impl Config {
                 return Some(xdg.join("littera").join("config.toml"));
             }
             let home = non_empty_env("HOME")?;
+            #[cfg(target_os = "macos")]
+            {
+                let mac_path = home
+                    .join("Library")
+                    .join("Application Support")
+                    .join("littera")
+                    .join("config.toml");
+                if mac_path.exists() {
+                    return Some(mac_path);
+                }
+            }
             Some(home.join(".config").join("littera").join("config.toml"))
         }
     }

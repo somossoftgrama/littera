@@ -405,14 +405,112 @@ pub fn default_bindings() -> Vec<Binding> {
             mods: mods(true, true, true, false),
         },
     ];
-    list.into_iter()
+    #[allow(unused_mut)]
+    let mut bindings: Vec<Binding> = list
+        .into_iter()
         .map(|b| Binding {
             action: b.action,
             key: b.key,
             mods: b.mods,
             modes: Vec::new(),
         })
-        .collect()
+        .collect();
+
+    #[cfg(target_os = "macos")]
+    {
+        let cmd = mods(false, false, false, true);
+        let cmd_shift = mods(false, true, false, true);
+        let mac = [
+            B {
+                action: Action::NewTab,
+                key: Key::Char('t'),
+                mods: cmd,
+            },
+            B {
+                action: Action::CloseTab,
+                key: Key::Char('w'),
+                mods: cmd,
+            },
+            B {
+                action: Action::Copy,
+                key: Key::Char('c'),
+                mods: cmd,
+            },
+            B {
+                action: Action::Paste,
+                key: Key::Char('v'),
+                mods: cmd,
+            },
+            B {
+                action: Action::OpenSearch,
+                key: Key::Char('f'),
+                mods: cmd,
+            },
+            B {
+                action: Action::Quit,
+                key: Key::Char('q'),
+                mods: cmd,
+            },
+            B {
+                action: Action::ClearHistory,
+                key: Key::Char('k'),
+                mods: cmd,
+            },
+            B {
+                action: Action::IncreaseFontSize,
+                key: Key::Char('='),
+                mods: cmd,
+            },
+            B {
+                action: Action::IncreaseFontSize,
+                key: Key::Char('+'),
+                mods: cmd,
+            },
+            B {
+                action: Action::IncreaseFontSize,
+                key: Key::Char('+'),
+                mods: cmd_shift,
+            },
+            B {
+                action: Action::DecreaseFontSize,
+                key: Key::Char('-'),
+                mods: cmd,
+            },
+            B {
+                action: Action::ResetFontSize,
+                key: Key::Char('0'),
+                mods: cmd,
+            },
+            B {
+                action: Action::PrevTab,
+                key: Key::Char('{'),
+                mods: cmd_shift,
+            },
+            B {
+                action: Action::NextTab,
+                key: Key::Char('}'),
+                mods: cmd_shift,
+            },
+            B {
+                action: Action::PrevTab,
+                key: Key::Char('['),
+                mods: cmd_shift,
+            },
+            B {
+                action: Action::NextTab,
+                key: Key::Char(']'),
+                mods: cmd_shift,
+            },
+        ];
+        bindings.extend(mac.into_iter().map(|b| Binding {
+            action: b.action,
+            key: b.key,
+            mods: b.mods,
+            modes: Vec::new(),
+        }));
+    }
+
+    bindings
 }
 
 fn key_from_token(tok: &str) -> Option<Key> {

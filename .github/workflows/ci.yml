@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -213,10 +213,45 @@ jobs:
           path: dist/littera-*-${{ matrix.target }}.*
           if-no-files-found: error
 
+  build-macos:
+    name: build (universal-apple-darwin.dmg)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable toolchain and Apple targets
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-universal-cargo-build-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-universal-cargo-build-
+
+      - name: Build Universal macOS .app and .dmg
+        run: bash scripts/package-macos.sh
+
+      - name: Upload Universal macOS DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: littera-universal-apple-darwin
+          path: dist/littera-*-universal-apple-darwin.dmg
+          if-no-files-found: error
+
   release:
     name: release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, difftest, screenshot, build]
+    needs: [test, difftest, screenshot, build, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

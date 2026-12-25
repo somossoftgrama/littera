@@ -46,11 +46,15 @@ pub(crate) fn attach_console() {}
 /// True when the command line asks for console output before the window loop.
 fn cli_output_requested(args: &[String]) -> bool {
     args.iter().any(|a| {
-        matches!(a.as_str(), "-h" | "--help" | "--window-smoke")
-            || a == "--screenshot"
+        matches!(
+            a.as_str(),
+            "-h" | "--help" | "-V" | "--version" | "--window-smoke"
+        ) || a == "--screenshot"
             || a.starts_with("--screenshot=")
     })
 }
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const USAGE: &str = "\
 littera: terminal emulator
@@ -71,6 +75,7 @@ OPTIONS:
   --search TEXT      screenshot mode: open the search footer with TEXT
   --hold             keep the window open after the command exits
   --window-smoke     open the window, draw once and exit (CI smoke test)
+  -V, --version      show version
   -h, --help         show this help
 ";
 
@@ -133,20 +138,60 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Options, String
                 print!("{USAGE}");
                 std::process::exit(0);
             }
+            "-V" | "--version" => {
+                println!("littera {VERSION}");
+                std::process::exit(0);
+            }
             "--config" => o.config = Some(PathBuf::from(value("--config")?)),
             "--shell" => o.shell_cmd = Some(value("--shell")?),
-            "--width" => o.width = value("--width")?.parse().map_err(|_| "bad --width".to_string())?,
-            "--height" => o.height = value("--height")?.parse().map_err(|_| "bad --height".to_string())?,
-            "--cols" => o.cols = Some(value("--cols")?.parse().map_err(|_| "bad --cols".to_string())?),
-            "--rows" => o.rows = Some(value("--rows")?.parse().map_err(|_| "bad --rows".to_string())?),
+            "--width" => {
+                o.width = value("--width")?
+                    .parse()
+                    .map_err(|_| "bad --width".to_string())?
+            }
+            "--height" => {
+                o.height = value("--height")?
+                    .parse()
+                    .map_err(|_| "bad --height".to_string())?
+            }
+            "--cols" => {
+                o.cols = Some(
+                    value("--cols")?
+                        .parse()
+                        .map_err(|_| "bad --cols".to_string())?,
+                )
+            }
+            "--rows" => {
+                o.rows = Some(
+                    value("--rows")?
+                        .parse()
+                        .map_err(|_| "bad --rows".to_string())?,
+                )
+            }
             "--screenshot" => o.screenshot = Some(PathBuf::from(value("--screenshot")?)),
-            "--delay" => o.delay_ms = value("--delay")?.parse().map_err(|_| "bad --delay".to_string())?,
-            "--scroll" => o.scroll = value("--scroll")?.parse().map_err(|_| "bad --scroll".to_string())?,
+            "--delay" => {
+                o.delay_ms = value("--delay")?
+                    .parse()
+                    .map_err(|_| "bad --delay".to_string())?
+            }
+            "--scroll" => {
+                o.scroll = value("--scroll")?
+                    .parse()
+                    .map_err(|_| "bad --scroll".to_string())?
+            }
             "--search" => o.search = Some(value("--search")?),
             "--hold" => o.hold = true,
             "--window-smoke" => o.window_smoke = true,
             other => {
-                if let Some(v) = other.strip_prefix("--width=") {
+                if let Some(v) = other.strip_prefix("--config=") {
+                    o.config = Some(PathBuf::from(v));
+                } else if let Some(v) = other.strip_prefix("--shell=") {
+                    o.shell_cmd = Some(v.to_string());
+                } else if let Some(v) = other.strip_prefix("--screenshot=") {
+                    o.screenshot = Some(PathBuf::from(v));
+                } else if let Some(v) = other.strip_prefix("--delay=") {
+                    o.delay_ms = v.parse().map_err(|_| "bad --delay".to_string())?;
+                } else if let Some(v) = other.strip_prefix("--width=") {
                     o.width = v.parse().map_err(|_| "bad --width".to_string())?;
                 } else if let Some(v) = other.strip_prefix("--height=") {
                     o.height = v.parse().map_err(|_| "bad --height".to_string())?;
@@ -174,7 +219,11 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Options, String
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Use args_os() so non-UTF-8 arguments never panic on startup.
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     if cli_output_requested(&args) {
         attach_console();
     }
@@ -187,7 +236,10 @@ fn main() {
         }
     };
 
-    let config_path = opts.config.clone().or_else(littera_config::Config::default_path);
+    let config_path = opts
+        .config
+        .clone()
+        .or_else(littera_config::Config::default_path);
     let config = match &config_path {
         Some(p) => match littera_config::Config::load(p) {
             Ok((cfg, warnings)) => {
@@ -199,8 +251,11 @@ fn main() {
             }
             Err(e) => {
                 attach_console();
-                eprintln!("littera: config error in {}: {e}", p.display());
-                std::process::exit(2);
+                eprintln!(
+                    "littera: config error in {}: {e} (falling back to defaults)",
+                    p.display()
+                );
+                littera_config::Config::default()
             }
         },
         None => littera_config::Config::default(),
@@ -230,5 +285,34 @@ fn main() {
         attach_console();
         eprintln!("littera: event loop error: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    #[test]
+    fn parse_args_accepts_equals_forms() {
+        let opts = parse_args([
+            "--screenshot=/tmp/out.png".to_string(),
+            "--config=/tmp/cfg.toml".to_string(),
+            "--delay=250".to_string(),
+            "--width=1024".to_string(),
+            "--height=600".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(opts.screenshot, Some(PathBuf::from("/tmp/out.png")));
+        assert_eq!(opts.config, Some(PathBuf::from("/tmp/cfg.toml")));
+        assert_eq!(opts.delay_ms, 250);
+        assert_eq!(opts.width, 1024);
+        assert_eq!(opts.height, 600);
+    }
+
+    #[test]
+    fn cli_output_requested_detects_version_and_screenshot() {
+        assert!(cli_output_requested(&["--version".to_string()]));
+        assert!(cli_output_requested(&["-V".to_string()]));
+        assert!(cli_output_requested(&["--screenshot=a.png".to_string()]));
     }
 }

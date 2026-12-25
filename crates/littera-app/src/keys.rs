@@ -6,7 +6,12 @@ use winit::event::KeyEvent;
 use winit::keyboard::{Key as WKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
 /// Map a winit key event. `text` is the layout/IME text produced for the key.
-pub fn translate(ev: &KeyEvent, mods: ModifiersState) -> (Key, Mods, KeyKind, Option<String>) {
+/// Returns `None` for the key when the event is a bare modifier, dead key,
+/// media key or unidentified key so callers never turn it into Escape.
+pub fn translate(
+    ev: &KeyEvent,
+    mods: ModifiersState,
+) -> (Option<Key>, Mods, KeyKind, Option<String>) {
     let kind = match ev.state {
         winit::event::ElementState::Pressed => {
             if ev.repeat {
@@ -19,11 +24,33 @@ pub fn translate(ev: &KeyEvent, mods: ModifiersState) -> (Key, Mods, KeyKind, Op
     };
 
     let text = ev.text.as_ref().map(|s| s.to_string());
-    let logical = &ev.logical_key;
+    let key = translate_key(&ev.logical_key, ev.physical_key);
 
-    let key = match logical {
-        WKey::Character(s) => s.chars().next().map(Key::Char).unwrap_or(Key::Escape),
-        WKey::Named(named) => match named {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut m = Mods {
+        shift: mods.shift_key(),
+        ctrl: mods.control_key(),
+        alt: mods.alt_key(),
+        super_key: mods.super_key(),
+        altgr: false,
+    };
+    // On Windows, AltGr arrives as Ctrl+Alt with printable text; treat it as
+    // text input rather than a Ctrl+Alt chord. On Linux/macOS, Ctrl+Alt+letter
+    // is a genuine chord (e.g. readline / emacs / tmux).
+    #[cfg(windows)]
+    if m.ctrl && m.alt && text.is_some() {
+        m.ctrl = false;
+        m.alt = false;
+        m.altgr = true;
+    }
+
+    (key, m, kind, text)
+}
+
+fn translate_key(logical: &WKey, physical: PhysicalKey) -> Option<Key> {
+    match logical {
+        WKey::Character(s) => s.chars().next().map(Key::Char),
+        WKey::Named(named) => Some(match named {
             NamedKey::Enter => Key::Enter,
             NamedKey::Tab => Key::Tab,
             NamedKey::Backspace => Key::Backspace,
@@ -51,40 +78,23 @@ pub fn translate(ev: &KeyEvent, mods: ModifiersState) -> (Key, Mods, KeyKind, Op
             NamedKey::F10 => Key::F(10),
             NamedKey::F11 => Key::F(11),
             NamedKey::F12 => Key::F(12),
-            _ => Key::Escape,
-        },
+            _ => return None,
+        }),
         // Dead keys and unidentified keys carry no key; text (if any) wins.
-        _ => fallback_from_physical(ev.physical_key),
-    };
-
-    let mut m = Mods {
-        shift: mods.shift_key(),
-        ctrl: mods.control_key(),
-        alt: mods.alt_key(),
-        super_key: mods.super_key(),
-        altgr: false,
-    };
-    // AltGr often arrives as ctrl+alt with printable text; treat it as text
-    // input rather than a ctrl+alt chord.
-    if m.ctrl && m.alt && text.is_some() {
-        m.ctrl = false;
-        m.alt = false;
-        m.altgr = true;
+        _ => fallback_from_physical(physical),
     }
-
-    (key, m, kind, text)
 }
 
-fn fallback_from_physical(pk: PhysicalKey) -> Key {
+fn fallback_from_physical(pk: PhysicalKey) -> Option<Key> {
     match pk {
-        PhysicalKey::Code(code) => match code {
+        PhysicalKey::Code(code) => Some(match code {
             KeyCode::Enter | KeyCode::NumpadEnter => Key::Enter,
             KeyCode::Tab => Key::Tab,
             KeyCode::Backspace => Key::Backspace,
             KeyCode::Escape => Key::Escape,
-            _ => Key::Escape,
-        },
-        PhysicalKey::Unidentified(_) => Key::Escape,
+            _ => return None,
+        }),
+        PhysicalKey::Unidentified(_) => None,
     }
 }
 
@@ -158,7 +168,6 @@ impl Action {
             _ => return None,
         })
     }
-
 }
 
 /// Modes a binding can be restricted to (`mode = "Vi"` / `"~Vi"` in `[keys]`).
@@ -200,7 +209,9 @@ impl Binding {
     /// True when the binding's mode filters allow it in `mode` (None = plain
     /// terminal keyboard).
     fn applies_in(&self, mode: Option<BindingMode>) -> bool {
-        self.modes.iter().all(|req| (mode == Some(req.mode)) == req.required)
+        self.modes
+            .iter()
+            .all(|req| (mode == Some(req.mode)) == req.required)
     }
 
     fn matches_key(&self, key: Key) -> bool {
@@ -219,7 +230,13 @@ impl Binding {
 }
 
 fn mods(ctrl: bool, shift: bool, alt: bool, super_key: bool) -> Mods {
-    Mods { ctrl, shift, alt, super_key, altgr: false }
+    Mods {
+        ctrl,
+        shift,
+        alt,
+        super_key,
+        altgr: false,
+    }
 }
 
 struct B {
@@ -235,37 +252,167 @@ pub fn default_bindings() -> Vec<Binding> {
     let shift = mods(false, true, false, false);
     let none = Mods::NONE;
     let list = [
-        B { action: Action::NewTab, key: Key::Char('t'), mods: ctrl_shift },
-        B { action: Action::CloseTab, key: Key::Char('w'), mods: ctrl_shift },
-        B { action: Action::NextTab, key: Key::PageDown, mods: ctrl },
-        B { action: Action::PrevTab, key: Key::PageUp, mods: ctrl },
-        B { action: Action::Copy, key: Key::Char('c'), mods: ctrl_shift },
-        B { action: Action::Paste, key: Key::Char('v'), mods: ctrl_shift },
-        B { action: Action::SearchForward, key: Key::Char('f'), mods: ctrl_shift },
-        B { action: Action::SearchBackward, key: Key::Char('b'), mods: ctrl_shift },
-        B { action: Action::ScrollPageUp, key: Key::PageUp, mods: shift },
-        B { action: Action::ScrollPageDown, key: Key::PageDown, mods: shift },
-        B { action: Action::ScrollHalfPageUp, key: Key::PageUp, mods: ctrl_shift },
-        B { action: Action::ScrollHalfPageDown, key: Key::PageDown, mods: ctrl_shift },
-        B { action: Action::ScrollTop, key: Key::Home, mods: ctrl_shift },
-        B { action: Action::ScrollBottom, key: Key::End, mods: ctrl_shift },
-        B { action: Action::IncreaseFontSize, key: Key::Char('='), mods: ctrl },
-        // Shift turns `=` into `+` on most layouts; accept both.
-        B { action: Action::IncreaseFontSize, key: Key::Char('+'), mods: ctrl_shift },
-        B { action: Action::DecreaseFontSize, key: Key::Char('-'), mods: ctrl },
-        B { action: Action::ResetFontSize, key: Key::Char('0'), mods: ctrl },
-        B { action: Action::ToggleViMode, key: Key::Char(' '), mods: ctrl_shift },
-        B { action: Action::Hints, key: Key::Char('o'), mods: ctrl_shift },
-        B { action: Action::Quit, key: Key::Char('q'), mods: ctrl_shift },
-        B { action: Action::ClearHistory, key: Key::Char('k'), mods: ctrl_shift },
-        B { action: Action::ToggleFullscreen, key: Key::F(11), mods: none },
-        B { action: Action::PrevPrompt, key: Key::Up, mods: ctrl_shift },
-        B { action: Action::NextPrompt, key: Key::Down, mods: ctrl_shift },
-        B { action: Action::RenameTab, key: Key::F(2), mods: none },
-        B { action: Action::MoveTabLeft, key: Key::Left, mods: mods(true, true, true, false) },
-        B { action: Action::MoveTabRight, key: Key::Right, mods: mods(true, true, true, false) },
+        B {
+            action: Action::NewTab,
+            key: Key::Char('t'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::CloseTab,
+            key: Key::Char('w'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::NextTab,
+            key: Key::PageDown,
+            mods: ctrl,
+        },
+        B {
+            action: Action::PrevTab,
+            key: Key::PageUp,
+            mods: ctrl,
+        },
+        B {
+            action: Action::Copy,
+            key: Key::Char('c'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::Paste,
+            key: Key::Char('v'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::SearchForward,
+            key: Key::Char('f'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::SearchBackward,
+            key: Key::Char('b'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::ScrollPageUp,
+            key: Key::PageUp,
+            mods: shift,
+        },
+        B {
+            action: Action::ScrollPageDown,
+            key: Key::PageDown,
+            mods: shift,
+        },
+        B {
+            action: Action::ScrollHalfPageUp,
+            key: Key::PageUp,
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::ScrollHalfPageDown,
+            key: Key::PageDown,
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::ScrollTop,
+            key: Key::Home,
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::ScrollBottom,
+            key: Key::End,
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::IncreaseFontSize,
+            key: Key::Char('='),
+            mods: ctrl,
+        },
+        // Accept Ctrl+`+`, Ctrl+Shift+`+` and Ctrl+Shift+`=` so zoom works on
+        // US, Spanish and other layouts alike.
+        B {
+            action: Action::IncreaseFontSize,
+            key: Key::Char('+'),
+            mods: ctrl,
+        },
+        B {
+            action: Action::IncreaseFontSize,
+            key: Key::Char('+'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::IncreaseFontSize,
+            key: Key::Char('='),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::DecreaseFontSize,
+            key: Key::Char('-'),
+            mods: ctrl,
+        },
+        B {
+            action: Action::ResetFontSize,
+            key: Key::Char('0'),
+            mods: ctrl,
+        },
+        B {
+            action: Action::ToggleViMode,
+            key: Key::Char(' '),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::Hints,
+            key: Key::Char('o'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::Quit,
+            key: Key::Char('q'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::ClearHistory,
+            key: Key::Char('k'),
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::ToggleFullscreen,
+            key: Key::F(11),
+            mods: none,
+        },
+        B {
+            action: Action::PrevPrompt,
+            key: Key::Up,
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::NextPrompt,
+            key: Key::Down,
+            mods: ctrl_shift,
+        },
+        B {
+            action: Action::RenameTab,
+            key: Key::F(2),
+            mods: none,
+        },
+        B {
+            action: Action::MoveTabLeft,
+            key: Key::Left,
+            mods: mods(true, true, true, false),
+        },
+        B {
+            action: Action::MoveTabRight,
+            key: Key::Right,
+            mods: mods(true, true, true, false),
+        },
     ];
-    list.into_iter().map(|b| Binding { action: b.action, key: b.key, mods: b.mods, modes: Vec::new() }).collect()
+    list.into_iter()
+        .map(|b| Binding {
+            action: b.action,
+            key: b.key,
+            mods: b.mods,
+            modes: Vec::new(),
+        })
+        .collect()
 }
 
 fn key_from_token(tok: &str) -> Option<Key> {
@@ -393,7 +540,12 @@ pub fn parse_binding(spec: &str) -> Result<Vec<Binding>, String> {
                 required: r.required,
             })
             .collect();
-        out.push(Binding { action: Action::NewTab, key: parsed.key, mods: parsed.mods, modes });
+        out.push(Binding {
+            action: Action::NewTab,
+            key: parsed.key,
+            mods: parsed.mods,
+            modes,
+        });
     }
     if out.is_empty() {
         return Err(format!("empty binding `{spec}`"));
@@ -429,7 +581,12 @@ pub fn build_keymap(overrides: &[(String, String)]) -> (Vec<Binding>, Vec<String
 
 /// Find the action bound to `key` + `mods` in the given mode. Mode-specific
 /// bindings win over global ones; later (user) bindings win over defaults.
-pub fn lookup(keymap: &[Binding], key: Key, mods: Mods, mode: Option<BindingMode>) -> Option<Action> {
+pub fn lookup(
+    keymap: &[Binding],
+    key: Key,
+    mods: Mods,
+    mode: Option<BindingMode>,
+) -> Option<Action> {
     let mut fallback = None;
     for b in keymap.iter().rev() {
         if !b.matches_key(key) || !b.matches_mods(mods) || !b.applies_in(mode) {
@@ -476,6 +633,9 @@ mod tests {
         assert_eq!(find(Key::Home, cs), Some(Action::ScrollTop));
         assert_eq!(find(Key::End, cs), Some(Action::ScrollBottom));
         assert_eq!(find(Key::Char('='), c), Some(Action::IncreaseFontSize));
+        assert_eq!(find(Key::Char('+'), c), Some(Action::IncreaseFontSize));
+        assert_eq!(find(Key::Char('+'), cs), Some(Action::IncreaseFontSize));
+        assert_eq!(find(Key::Char('='), cs), Some(Action::IncreaseFontSize));
         assert_eq!(find(Key::Char('-'), c), Some(Action::DecreaseFontSize));
         assert_eq!(find(Key::Char('0'), c), Some(Action::ResetFontSize));
         assert_eq!(find(Key::Char(' '), cs), Some(Action::ToggleViMode));
@@ -496,15 +656,24 @@ mod tests {
         assert_eq!(Action::from_name("prev_prompt"), Some(Action::PrevPrompt));
         assert_eq!(Action::from_name("next_prompt"), Some(Action::NextPrompt));
         assert_eq!(Action::from_name("rename_tab"), Some(Action::RenameTab));
-        assert_eq!(Action::from_name("move_tab_left"), Some(Action::MoveTabLeft));
-        assert_eq!(Action::from_name("move_tab_right"), Some(Action::MoveTabRight));
+        assert_eq!(
+            Action::from_name("move_tab_left"),
+            Some(Action::MoveTabLeft)
+        );
+        assert_eq!(
+            Action::from_name("move_tab_right"),
+            Some(Action::MoveTabRight)
+        );
     }
 
     #[test]
     fn unbound_keys_are_none() {
         let k = km();
         assert_eq!(lookup(&k, Key::Char('a'), Mods::NONE, None), None);
-        assert_eq!(lookup(&k, Key::Char('c'), mods(true, false, false, false), None), None);
+        assert_eq!(
+            lookup(&k, Key::Char('c'), mods(true, false, false, false), None),
+            None
+        );
     }
 
     #[test]
@@ -513,7 +682,10 @@ mod tests {
         assert!(w.is_empty());
         let ca = mods(true, false, true, false);
         assert_eq!(lookup(&k, Key::Char('n'), ca, None), Some(Action::NewTab));
-        assert_eq!(lookup(&k, Key::Char('T'), mods(true, true, false, false), None), None);
+        assert_eq!(
+            lookup(&k, Key::Char('T'), mods(true, true, false, false), None),
+            None
+        );
     }
 
     #[test]
@@ -523,7 +695,10 @@ mod tests {
             ("copy".into(), "Ctrl+Meta+NoSuchKey".into()),
         ]);
         assert_eq!(w.len(), 2);
-        assert_eq!(lookup(&k, Key::Char('c'), mods(true, true, false, false), None), Some(Action::Copy));
+        assert_eq!(
+            lookup(&k, Key::Char('c'), mods(true, true, false, false), None),
+            Some(Action::Copy)
+        );
     }
 
     #[test]
@@ -531,14 +706,34 @@ mod tests {
         let (k, w) = build_keymap(&[("copy".into(), "Vi:y".into())]);
         assert!(w.is_empty());
         assert_eq!(lookup(&k, Key::Char('y'), Mods::NONE, None), None);
-        assert_eq!(lookup(&k, Key::Char('y'), Mods::NONE, Some(BindingMode::Search)), None);
-        assert_eq!(lookup(&k, Key::Char('y'), Mods::NONE, Some(BindingMode::Vi)), Some(Action::Copy));
+        assert_eq!(
+            lookup(&k, Key::Char('y'), Mods::NONE, Some(BindingMode::Search)),
+            None
+        );
+        assert_eq!(
+            lookup(&k, Key::Char('y'), Mods::NONE, Some(BindingMode::Vi)),
+            Some(Action::Copy)
+        );
 
         let (k, _) = build_keymap(&[("paste".into(), "~Vi:Ctrl+V".into())]);
-        assert_eq!(lookup(&k, Key::Char('v'), mods(true, false, false, false), None), Some(Action::Paste));
-        assert_eq!(lookup(&k, Key::Char('v'), mods(true, false, false, false), Some(BindingMode::Vi)), None);
+        assert_eq!(
+            lookup(&k, Key::Char('v'), mods(true, false, false, false), None),
+            Some(Action::Paste)
+        );
+        assert_eq!(
+            lookup(
+                &k,
+                Key::Char('v'),
+                mods(true, false, false, false),
+                Some(BindingMode::Vi)
+            ),
+            None
+        );
         // The global default paste is gone too.
-        assert_eq!(lookup(&k, Key::Char('v'), mods(true, true, false, false), None), None);
+        assert_eq!(
+            lookup(&k, Key::Char('v'), mods(true, true, false, false), None),
+            None
+        );
     }
 
     #[test]
@@ -548,5 +743,95 @@ mod tests {
         assert_eq!(bs[0].key, Key::Char('='));
         assert_eq!(bs[1].key, Key::Char('+'));
         assert!(bs[1].mods.ctrl && bs[1].mods.shift);
+    }
+
+    #[test]
+    fn unmapped_keys_return_none_instead_of_escape() {
+        use winit::keyboard::NativeKey;
+        let pk_shift = PhysicalKey::Code(KeyCode::ShiftLeft);
+        assert_eq!(translate_key(&WKey::Named(NamedKey::Shift), pk_shift), None);
+        assert_eq!(
+            translate_key(
+                &WKey::Named(NamedKey::Control),
+                PhysicalKey::Code(KeyCode::ControlLeft)
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Named(NamedKey::Alt),
+                PhysicalKey::Code(KeyCode::AltLeft)
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Named(NamedKey::AltGraph),
+                PhysicalKey::Code(KeyCode::AltRight)
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Named(NamedKey::CapsLock),
+                PhysicalKey::Code(KeyCode::CapsLock)
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Named(NamedKey::Super),
+                PhysicalKey::Code(KeyCode::SuperLeft)
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Named(NamedKey::AudioVolumeUp),
+                PhysicalKey::Code(KeyCode::AudioVolumeUp)
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(&WKey::Dead(Some('´')), PhysicalKey::Code(KeyCode::Quote)),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Unidentified(NativeKey::Unidentified),
+                PhysicalKey::Code(KeyCode::KeyA)
+            ),
+            None
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Character("".into()),
+                PhysicalKey::Code(KeyCode::KeyA)
+            ),
+            None
+        );
+
+        // Real Escape and printable chars still map.
+        assert_eq!(
+            translate_key(
+                &WKey::Named(NamedKey::Escape),
+                PhysicalKey::Code(KeyCode::Escape)
+            ),
+            Some(Key::Escape)
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Character("B".into()),
+                PhysicalKey::Code(KeyCode::KeyB)
+            ),
+            Some(Key::Char('B'))
+        );
+        assert_eq!(
+            translate_key(
+                &WKey::Character("á".into()),
+                PhysicalKey::Code(KeyCode::KeyA)
+            ),
+            Some(Key::Char('á'))
+        );
     }
 }

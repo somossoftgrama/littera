@@ -1,7 +1,7 @@
 //! Scrollback search state: query editing, match list, focus and footer text.
 
 use littera_render::{Footer, SearchView};
-use littera_select::{find_all, Match, Point};
+use littera_select::{Match, Point, find_all};
 use littera_vt::Terminal;
 
 #[derive(Clone, Debug, Default)]
@@ -112,9 +112,17 @@ impl SearchState {
         let right = if self.matches.is_empty() {
             String::new()
         } else {
-            format!("{}/{}", self.focused.map(|i| i + 1).unwrap_or(0), self.matches.len())
+            format!(
+                "{}/{}",
+                self.focused.map(|i| i + 1).unwrap_or(0),
+                self.matches.len()
+            )
         };
-        Footer { text, cursor, right }
+        Footer {
+            text,
+            cursor,
+            right,
+        }
     }
 
     /// View state for the renderer; hit spans converted to inclusive points.
@@ -128,8 +136,14 @@ impl SearchState {
                 .iter()
                 .map(|m| {
                     (
-                        Point { line: m.line, col: m.start },
-                        Point { line: m.line, col: m.end.saturating_sub(1) },
+                        Point {
+                            line: m.line,
+                            col: m.start,
+                        },
+                        Point {
+                            line: m.line,
+                            col: m.end.saturating_sub(1),
+                        },
                     )
                 })
                 .collect(),
@@ -218,7 +232,11 @@ mod tests {
         for (i, m) in seen.iter().enumerate() {
             assert_eq!(Some(*m), s.matches.get(i).copied());
         }
-        assert_eq!(s.step(true).unwrap(), first, "five steps over five hits wraps to the first");
+        assert_eq!(
+            s.step(true).unwrap(),
+            first,
+            "five steps over five hits wraps to the first"
+        );
         // Backward from index 0 goes to the last hit.
         s.focused = Some(0);
         let last = s.step(false).unwrap();

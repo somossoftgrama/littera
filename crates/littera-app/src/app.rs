@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 use littera_config::Config;
 use littera_hints::{Hint, HintKind, HintPress};
 use littera_input::{
-    encode_key, encode_mouse, Key, KeyKind, MouseAction, MouseButton as IMouse, Mods,
+    Key, KeyKind, Mods, MouseAction, MouseButton as IMouse, encode_key, encode_mouse,
 };
 use littera_render::{
     Footer, FrameInfo, HintLabel, RenderConfig, Renderer, SearchView, TabBarView, Theme, ViewState,
@@ -99,6 +99,7 @@ pub struct App {
     click: Option<(Instant, Point, u8)>,
     cursor_pos: (f64, f64),
     mouse_down: bool,
+    mouse_button: Option<IMouse>,
     ime_suppress_text: bool,
     frames: u64,
     last_frame: FrameInfo,
@@ -116,12 +117,49 @@ pub struct App {
     pending_exit: Option<Instant>,
     tab_close_hover: Option<usize>,
     bell_until: Option<Instant>,
+    last_bell_cmd: Option<Instant>,
     last_input: Instant,
+    last_blink_on: bool,
     cursor_hidden: bool,
+    search_saved_offset: Option<usize>,
+    /// Shared clipboard handle kept alive on X11 so copied text persists.
+    clipboard: Option<arboard::Clipboard>,
     /// Inline editor shown in the footer while renaming the active tab.
     rename_editor: Option<LineEditor>,
+    /// Pending confirmation prompt shown in the footer (unsafe link or multiline paste).
+    pending_confirm: Option<PendingConfirm>,
     /// True while the pointer rests on a cell with an OSC 8 hyperlink.
     link_hover: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PendingConfirm {
+    OpenTarget(String),
+    Paste(String),
+}
+
+impl PendingConfirm {
+    fn prompt(&self) -> String {
+        match self {
+            PendingConfirm::OpenTarget(target) => {
+                let shown: String = target
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(80)
+                    .collect();
+                let ellipsis = if target.chars().count() > 80 {
+                    "..."
+                } else {
+                    ""
+                };
+                format!("Open \"{shown}{ellipsis}\"? (y/N)")
+            }
+            PendingConfirm::Paste(text) => {
+                let lines = text.lines().count().max(2);
+                format!("Paste {lines} lines without bracketed paste? (y/N)")
+            }
+        }
+    }
 }
 
 impl App {
@@ -155,6 +193,7 @@ impl App {
             click: None,
             cursor_pos: (0.0, 0.0),
             mouse_down: false,
+            mouse_button: None,
             ime_suppress_text: false,
             frames: 0,
             last_frame: Default::default(),
@@ -172,9 +211,14 @@ impl App {
             pending_exit: None,
             tab_close_hover: None,
             bell_until: None,
+            last_bell_cmd: None,
             last_input: Instant::now(),
+            last_blink_on: true,
             cursor_hidden: false,
+            search_saved_offset: None,
+            clipboard: None,
             rename_editor: None,
+            pending_confirm: None,
             link_hover: false,
         }
     }
@@ -199,10 +243,15 @@ impl App {
         let base = render_config(&self.config);
         self.render_cfg = base.clone();
         let flashing = self.bell_until.is_some_and(|t| Instant::now() < t);
-        let rc = if flashing { self.flash_config(&base) } else { base };
+        let rc = if flashing {
+            self.flash_config(&base)
+        } else {
+            base
+        };
         if let Some(ws) = &mut self.window {
             ws.renderer.set_config(&rc);
-            ws.renderer.resize(ws.config.width, ws.config.height, ws.scale);
+            ws.renderer
+                .resize(ws.config.width, ws.config.height, ws.scale);
             let (cols, rows) = ws.renderer.grid_size(ws.config.width, ws.config.height);
             for tab in self.tabs.tabs.iter_mut() {
                 tab.resize(cols, rows);
@@ -222,7 +271,11 @@ impl App {
         let now = Instant::now();
         let flashing = self.bell_until.is_some_and(|t| now < t);
         let base = self.render_cfg.clone();
-        let rc = if flashing { self.flash_config(&base) } else { base };
+        let rc = if flashing {
+            self.flash_config(&base)
+        } else {
+            base
+        };
         if let Some(ws) = &mut self.window {
             ws.renderer.set_config(&rc);
         }
@@ -234,8 +287,10 @@ impl App {
             let (cw, ch) = ws.renderer.cell_size();
             let s = if ws.scale > 0.0 { ws.scale } else { 1.0 };
             if cw > 0.0 && ch > 0.0 {
-                ws.window
-                    .set_resize_increments(Some(LogicalSize::new((cw / s) as f64, (ch / s) as f64)));
+                ws.window.set_resize_increments(Some(LogicalSize::new(
+                    (cw / s) as f64,
+                    (ch / s) as f64,
+                )));
             }
         } else {
             ws.window.set_resize_increments(None::<LogicalSize<f64>>);
@@ -259,7 +314,9 @@ impl App {
     // ---------------------------------------------------------- hot reload
 
     fn config_changed(&self) -> bool {
-        let Some(path) = &self.config_path else { return false };
+        let Some(path) = &self.config_path else {
+            return false;
+        };
         let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
         mtime != self.config_mtime
     }
@@ -269,8 +326,12 @@ impl App {
             return;
         }
         self.last_config_check = Instant::now();
-        let Some(path) = self.config_path.clone() else { return };
-        self.config_mtime = std::fs::metadata(&path).ok().and_then(|m| m.modified().ok());
+        let Some(path) = self.config_path.clone() else {
+            return;
+        };
+        self.config_mtime = std::fs::metadata(&path)
+            .ok()
+            .and_then(|m| m.modified().ok());
         match Config::load(&path) {
             Ok((cfg, warnings)) => {
                 for w in warnings {
@@ -303,7 +364,9 @@ impl App {
     // ---------------------------------------------------------- tab bar / grid
 
     fn resync_grid_all(&mut self) {
-        let Some(ws) = self.window.as_ref() else { return };
+        let Some(ws) = self.window.as_ref() else {
+            return;
+        };
         let (cols, rows) = ws.renderer.grid_size(ws.config.width, ws.config.height);
         for tab in self.tabs.tabs.iter_mut() {
             tab.resize(cols, rows);
@@ -327,28 +390,8 @@ impl App {
     /// Returns the tab index and whether the pointer is over its close cells.
     fn tab_bar_hit(&self, x: f64, y: f64) -> Option<(usize, bool)> {
         let ws = self.window.as_ref()?;
-        let bar = ws.renderer.tab_bar_height();
-        if bar <= 0.0 || y < 0.0 || y >= bar as f64 {
-            return None;
-        }
-        let n = self.tabs.len();
-        if n == 0 {
-            return None;
-        }
-        let (cw, _) = ws.renderer.cell_size();
-        if cw <= 0.0 {
-            return None;
-        }
-        let width = ws.config.width as f32;
-        let tab_w = (20.0 * cw).min(width / n as f32).max(1.0);
-        let idx = (x as f32 / tab_w).floor();
-        if idx < 0.0 || idx as usize >= n {
-            return None;
-        }
-        let idx = idx as usize;
-        let right = (idx as f32 + 1.0) * tab_w;
-        let close = x as f32 >= right - 2.0 * cw;
-        Some((idx, close))
+        ws.renderer
+            .tab_bar_hit(ws.config.width, self.tabs.len(), x, y)
     }
 
     fn activate_tab(&mut self, index: usize) {
@@ -382,10 +425,20 @@ impl App {
 
     // ---------------------------------------------------------- bell / notify
 
-    /// Run the configured bell command in the background. `notify` is exposed
+    /// Run the configured bell command in the background (rate-limited to
+    /// prevent process storms from rapid BEL/OSC output). `notify` is exposed
     /// as LITTERA_NOTIFY for OSC 9/777 notifications.
-    fn run_bell_command(&self, notify: Option<&str>) {
-        let Some(cmd) = self.config.bell.command.clone() else { return };
+    fn run_bell_command(&mut self, notify: Option<&str>) {
+        let now = Instant::now();
+        if self
+            .last_bell_cmd
+            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(500))
+        {
+            return;
+        }
+        let Some(cmd) = self.config.bell.command.clone() else {
+            return;
+        };
         if cmd.trim().is_empty() {
             return;
         }
@@ -393,18 +446,24 @@ impl App {
         if argv.is_empty() {
             return;
         }
+        self.last_bell_cmd = Some(now);
         let mut c = Command::new(&argv[0]);
         c.args(&argv[1..]);
         if let Some(text) = notify {
             c.env("LITTERA_NOTIFY", text);
         }
-        let _ = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        let _ = c
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
     }
 
     fn ring_bell(&mut self) {
         self.run_bell_command(None);
         if self.config.bell.duration_ms > 0 {
-            self.bell_until = Some(Instant::now() + Duration::from_millis(self.config.bell.duration_ms));
+            self.bell_until =
+                Some(Instant::now() + Duration::from_millis(self.config.bell.duration_ms));
             self.push_render_config();
             self.request_redraw();
         }
@@ -415,29 +474,42 @@ impl App {
     fn show_notification(&mut self, text: &str) {
         self.set_status(text.to_string(), 3000);
         if let Some(ws) = &self.window {
-            ws.window.request_user_attention(Some(UserAttentionType::Informational));
+            ws.window
+                .request_user_attention(Some(UserAttentionType::Informational));
         }
         self.run_bell_command(Some(text));
     }
 
     // ---------------------------------------------------------- clipboard
 
+    fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            match arboard::Clipboard::new() {
+                Ok(cb) => self.clipboard = Some(cb),
+                Err(e) => {
+                    eprintln!("littera: clipboard unavailable: {e}");
+                    return None;
+                }
+            }
+        }
+        self.clipboard.as_mut()
+    }
+
     fn copy_text(&mut self, text: &str) {
         if text.is_empty() {
             return;
         }
-        match arboard::Clipboard::new() {
-            Ok(mut clipboard) => {
-                if clipboard.set_text(text).is_err() {
-                    eprintln!("littera: cannot write the clipboard");
-                }
+        if let Some(cb) = self.clipboard() {
+            if cb.set_text(text).is_err() {
+                eprintln!("littera: cannot write the clipboard");
             }
-            Err(e) => eprintln!("littera: clipboard unavailable: {e}"),
         }
     }
 
     fn copy_selection(&mut self) {
-        let (Some(sel), Some(tab)) = (self.selection, self.tabs.active()) else { return };
+        let (Some(sel), Some(tab)) = (self.selection, self.tabs.active()) else {
+            return;
+        };
         let text = sel.text(&tab.term);
         self.copy_text(&text);
     }
@@ -449,19 +521,56 @@ impl App {
     }
 
     fn paste(&mut self) {
-        let Ok(mut clipboard) = arboard::Clipboard::new() else {
-            eprintln!("littera: clipboard unavailable");
+        let Some(cb) = self.clipboard() else { return };
+        let Ok(text) = cb.get_text() else { return };
+        let clean = sanitize_paste(&text);
+        if clean.is_empty() {
+            return;
+        }
+        let Some(tab) = self.tabs.active_mut() else {
             return;
         };
-        let Ok(text) = clipboard.get_text() else { return };
-        let Some(tab) = self.tabs.active_mut() else { return };
         if tab.term.modes.bracketed_paste {
             tab.write(b"\x1b[200~");
-            tab.write(text.as_bytes());
+            tab.write(clean.as_bytes());
             tab.write(b"\x1b[201~");
+        } else if paste_needs_confirm(&clean) {
+            self.pending_confirm = Some(PendingConfirm::Paste(clean));
+            self.request_redraw();
         } else {
-            tab.write(text.as_bytes());
+            tab.write(clean.as_bytes());
         }
+    }
+
+    fn open_target(&mut self, target: &str) {
+        if is_safe_url_scheme(target) {
+            open_with_system(target);
+        } else {
+            self.pending_confirm = Some(PendingConfirm::OpenTarget(target.to_string()));
+            self.request_redraw();
+        }
+    }
+
+    fn on_confirm_key(&mut self, key: Key, mods: Mods) -> bool {
+        let Some(pending) = self.pending_confirm.take() else {
+            return false;
+        };
+        let accepted = !mods.ctrl
+            && !mods.alt
+            && !mods.super_key
+            && matches!(key, Key::Char('y') | Key::Char('Y') | Key::Enter);
+        if accepted {
+            match pending {
+                PendingConfirm::OpenTarget(target) => open_with_system(&target),
+                PendingConfirm::Paste(text) => {
+                    if let Some(tab) = self.tabs.active_mut() {
+                        tab.write(text.as_bytes());
+                    }
+                }
+            }
+        }
+        self.request_redraw();
+        true
     }
 
     // ---------------------------------------------------------- prompts (OSC 133)
@@ -487,10 +596,14 @@ impl App {
             None => return,
         };
         if lines.is_empty() {
-            self.set_status("sin marcas", 1000);
+            self.set_status("no prompt marks", 1000);
             return;
         }
-        let target = if forward { next_prompt(&lines, top) } else { prev_prompt(&lines, top) };
+        let target = if forward {
+            next_prompt(&lines, top)
+        } else {
+            prev_prompt(&lines, top)
+        };
         let Some(line) = target else { return };
         let delta = top as isize - line as isize;
         if let Some(tab) = self.tabs.active_mut() {
@@ -503,7 +616,9 @@ impl App {
     // ---------------------------------------------------------- rename tab
 
     fn open_rename(&mut self) {
-        let Some(title) = self.tabs.titles().get(self.tabs.active).cloned() else { return };
+        let Some(title) = self.tabs.titles().get(self.tabs.active).cloned() else {
+            return;
+        };
         self.close_hints();
         self.search.close();
         if self.vi.active() {
@@ -519,7 +634,9 @@ impl App {
     }
 
     fn commit_rename(&mut self) {
-        let Some(editor) = self.rename_editor.take() else { return };
+        let Some(editor) = self.rename_editor.take() else {
+            return;
+        };
         self.tabs.rename_at(self.tabs.active, editor.text);
         self.request_redraw();
     }
@@ -607,11 +724,14 @@ impl App {
     // ---------------------------------------------------------- search
 
     fn open_search(&mut self, backwards: bool) {
-        let Some(tab) = self.tabs.active() else { return };
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
         if self.search.active {
             self.search.backwards = backwards;
             self.search.refresh(&tab.term);
         } else {
+            self.search_saved_offset = Some(tab.term.display_offset());
             self.search.open(backwards, &tab.term);
         }
         self.after_search_focus();
@@ -628,6 +748,15 @@ impl App {
 
     fn close_search(&mut self) {
         self.search.close();
+        if let Some(saved) = self.search_saved_offset.take() {
+            if let Some(tab) = self.tabs.active_mut() {
+                let cur = tab.term.display_offset();
+                let delta = saved as isize - cur as isize;
+                if delta != 0 {
+                    tab.term.scroll_display(delta);
+                }
+            }
+        }
         self.request_redraw();
     }
 
@@ -687,7 +816,9 @@ impl App {
         }
         self.close_hints();
         self.search.close();
-        let Some(tab) = self.tabs.active() else { return };
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
         self.vi.enter(&tab.term);
         self.sync_vi();
     }
@@ -713,7 +844,9 @@ impl App {
 
     /// Re-clamp the vi cursor after the buffer or view changed and keep it visible.
     fn sync_vi(&mut self) {
-        let Some(tab) = self.tabs.active() else { return };
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
         self.vi.sync(&tab.term);
         if let Some(p) = self.vi.cursor() {
             if let Some(tab) = self.tabs.active_mut() {
@@ -729,7 +862,9 @@ impl App {
             self.run_action(action, event_loop);
             return;
         }
-        let Some(tab) = self.tabs.active() else { return };
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
         let action = self.vi.key(key, mods, &tab.term);
         match action {
             ViAction::None => {}
@@ -738,13 +873,17 @@ impl App {
                 return;
             }
             ViAction::Copy(sel) => {
-                let text = self.tabs.active().map(|t| sel.text(&t.term)).unwrap_or_default();
+                let text = self
+                    .tabs
+                    .active()
+                    .map(|t| sel.text(&t.term))
+                    .unwrap_or_default();
                 self.copy_text(&text);
                 self.exit_vi();
                 return;
             }
             ViAction::OpenUrl(url) => {
-                open_with_system(&url);
+                self.open_target(&url);
             }
             ViAction::Search { backwards } => {
                 self.open_search(backwards);
@@ -767,16 +906,31 @@ impl App {
         }
         let Some(from) = self.vi.cursor() else { return };
         let start = if backwards {
-            Point { line: from.line, col: from.col.saturating_sub(1) }
+            Point {
+                line: from.line,
+                col: from.col.saturating_sub(1),
+            }
         } else {
-            Point { line: from.line, col: from.col.saturating_add(1) }
+            Point {
+                line: from.line,
+                col: from.col.saturating_add(1),
+            }
         };
         let found = {
-            let Some(tab) = self.tabs.active() else { return };
+            let Some(tab) = self.tabs.active() else {
+                return;
+            };
             littera_select::find_next(&tab.term, &q, start, backwards, self.search.case_sensitive)
         };
         if let Some(m) = found {
             if let Some(tab) = self.tabs.active_mut() {
+                self.vi.set_cursor(
+                    Point {
+                        line: m.line,
+                        col: m.start,
+                    },
+                    &tab.term,
+                );
                 search::reveal_line(&mut tab.term, m.line);
             }
             self.request_redraw();
@@ -793,9 +947,14 @@ impl App {
         if !self.config.hints.enabled {
             return;
         }
-        let Some(tab) = self.tabs.active() else { return };
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
         let rows = tab.term.rows();
-        let first = tab.term.history_len().saturating_sub(tab.term.display_offset());
+        let first = tab
+            .term
+            .history_len()
+            .saturating_sub(tab.term.display_offset());
         let alphabet = if self.config.hints.alphabet.trim().is_empty() {
             littera_hints::DEFAULT_ALPHABET.to_string()
         } else {
@@ -808,7 +967,11 @@ impl App {
             return;
         }
         let visible = (0..found.len()).collect();
-        self.hints = Some(HintsState { hints: found, typed: String::new(), visible });
+        self.hints = Some(HintsState {
+            hints: found,
+            typed: String::new(),
+            visible,
+        });
         self.request_redraw();
     }
 
@@ -826,7 +989,7 @@ impl App {
         } else if mods.ctrl || matches!(hint.kind, HintKind::Hash | HintKind::Ip) {
             self.copy_text(&hint.text);
         } else {
-            open_with_system(&hint.text);
+            self.open_target(&hint.text);
         }
         self.request_redraw();
     }
@@ -842,14 +1005,18 @@ impl App {
         }
         if let Key::Char(c) = key {
             if !mods.ctrl && !mods.alt && !mods.super_key && !c.is_control() {
-                let Some(hs) = self.hints.as_ref() else { return true };
+                let Some(hs) = self.hints.as_ref() else {
+                    return true;
+                };
                 let mut typed = hs.typed.clone();
                 typed.push(c.to_ascii_lowercase());
                 let press = littera_hints::press(&hs.hints, &typed);
                 match press {
                     HintPress::Pending(indices) => {
-                        let valid: Vec<usize> =
-                            indices.into_iter().filter(|&i| i < hs.hints.len()).collect();
+                        let valid: Vec<usize> = indices
+                            .into_iter()
+                            .filter(|&i| i < hs.hints.len())
+                            .collect();
                         if valid.is_empty() {
                             self.close_hints();
                         } else if let Some(h) = self.hints.as_mut() {
@@ -932,7 +1099,7 @@ impl App {
             }
             if self.tabs.any_running() {
                 self.pending_exit = Some(now);
-                self.set_status("Ctrl+Shift+Q otra vez para salir", 3000);
+                self.set_status("Press Ctrl+Shift+Q again to quit", 3000);
                 return;
             }
         }
@@ -972,11 +1139,19 @@ impl App {
                 self.scroll_view(-n);
             }
             Action::ScrollTop => {
-                let n = self.tabs.active().map(|t| t.term.history_len()).unwrap_or(0) as isize;
+                let n = self
+                    .tabs
+                    .active()
+                    .map(|t| t.term.history_len())
+                    .unwrap_or(0) as isize;
                 self.scroll_view(n.max(1));
             }
             Action::ScrollBottom => {
-                let off = self.tabs.active().map(|t| t.term.display_offset()).unwrap_or(0) as isize;
+                let off = self
+                    .tabs
+                    .active()
+                    .map(|t| t.term.display_offset())
+                    .unwrap_or(0) as isize;
                 self.scroll_view(-off);
             }
             Action::IncreaseFontSize => self.zoom_font(1, false),
@@ -1061,33 +1236,60 @@ impl App {
     }
 
     fn footer(&self) -> Option<Footer> {
+        if let Some(pending) = &self.pending_confirm {
+            let msg = pending.prompt();
+            return Some(Footer {
+                text: msg.clone(),
+                cursor: msg.chars().count(),
+                right: String::new(),
+            });
+        }
         if let Some(ed) = &self.rename_editor {
-            return Some(Footer { text: ed.text.clone(), cursor: ed.cursor, right: String::new() });
+            return Some(Footer {
+                text: ed.text.clone(),
+                cursor: ed.cursor,
+                right: String::new(),
+            });
         }
         if self.search.active {
             return Some(self.search.footer());
         }
         if let Some(msg) = &self.status {
-            return Some(Footer { text: msg.clone(), cursor: msg.chars().count(), right: String::new() });
+            return Some(Footer {
+                text: msg.clone(),
+                cursor: msg.chars().count(),
+                right: String::new(),
+            });
         }
         None
     }
 
     fn hint_labels(&self) -> Vec<HintLabel> {
-        let Some(hs) = &self.hints else { return Vec::new() };
+        let Some(hs) = &self.hints else {
+            return Vec::new();
+        };
         hs.visible
             .iter()
             .filter_map(|&i| hs.hints.get(i))
             .map(|hint| {
                 let label = label_suffix(&hint.label, &hs.typed);
-                HintLabel { start: hint.start, end: hint.end, label }
+                HintLabel {
+                    start: hint.start,
+                    end: hint.end,
+                    label,
+                }
             })
             .collect()
     }
 
     fn on_resize(&mut self, physical: (u32, u32)) {
+        // Ignore zero-sized resizes (e.g. minimizing on Windows) so we do not
+        // reflow the grid to 1x1 and trim scrollback history.
+        if physical.0 == 0 || physical.1 == 0 {
+            return;
+        }
         let Some(ws) = &mut self.window else { return };
-        let (w, h) = (physical.0.max(1), physical.1.max(1));
+        let (w, h) = physical;
         ws.config.width = w;
         ws.config.height = h;
         ws.surface.configure(&ws.device, &ws.config);
@@ -1102,8 +1304,16 @@ impl App {
     fn redraw(&mut self) {
         let search_view: Option<SearchView> = self.search.view();
         let footer = self.footer();
-        let vi_cursor = if self.vi.active() { self.vi.cursor() } else { None };
-        let vi_selection = if self.vi.active() { self.vi.selection() } else { None };
+        let vi_cursor = if self.vi.active() {
+            self.vi.cursor()
+        } else {
+            None
+        };
+        let vi_selection = if self.vi.active() {
+            self.vi.selection()
+        } else {
+            None
+        };
         let hint_labels = self.hint_labels();
         let tab_bar = if self.tabs.len() > 1 {
             Some(TabBarView {
@@ -1115,24 +1325,39 @@ impl App {
             None
         };
         let blink_on = self.cursor_on();
+        self.last_blink_on = blink_on;
 
-        let App { window, tabs, focused, frames, last_frame, selection, config, title, .. } = self;
+        let App {
+            window,
+            tabs,
+            focused,
+            frames,
+            last_frame,
+            selection,
+            config,
+            title,
+            ..
+        } = self;
         let Some(ws) = window.as_mut() else { return };
         let tab_count = tabs.len();
         let active_index = tabs.active;
         let Some(tab) = tabs.active() else { return };
 
         let frame = match ws.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 ws.surface.configure(&ws.device, &ws.config);
+                ws.window.request_redraw();
                 return;
             }
             wgpu::CurrentSurfaceTexture::Timeout
             | wgpu::CurrentSurfaceTexture::Occluded
             | wgpu::CurrentSurfaceTexture::Validation => return,
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let state = ViewState {
             cursor_visible: *focused && tab.term.cursor.visible && blink_on,
             selection: vi_selection.or(*selection),
@@ -1143,13 +1368,19 @@ impl App {
             unfocused: !*focused,
             hints: hint_labels,
         };
-        let info = ws.renderer.draw(&ws.device, &ws.queue, &view, &tab.term, &state);
+        let info = ws
+            .renderer
+            .draw(&ws.device, &ws.queue, &view, &tab.term, &state);
         ws.queue.present(frame);
         *frames += 1;
         *last_frame = info;
 
         let want = if tab.title.is_empty() {
-            if config.window.title.is_empty() { "littera".to_string() } else { config.window.title.clone() }
+            if config.window.title.is_empty() {
+                "littera".to_string()
+            } else {
+                config.window.title.clone()
+            }
         } else if tab_count > 1 {
             format!("{} ({}/{})", tab.title, active_index + 1, tab_count)
         } else {
@@ -1184,8 +1415,14 @@ impl App {
 
     fn abs_point(&self, col: usize, row: usize) -> Option<Point> {
         let tab = self.tabs.active()?;
-        let top = tab.term.history_len().saturating_sub(tab.term.display_offset());
-        Some(Point { line: top + row, col })
+        let top = tab
+            .term
+            .history_len()
+            .saturating_sub(tab.term.display_offset());
+        Some(Point {
+            line: top + row,
+            col,
+        })
     }
 
     fn mouse_mods(&self) -> Mods {
@@ -1200,9 +1437,13 @@ impl App {
 
     fn send_mouse(&mut self, action: MouseAction, button: IMouse) -> bool {
         let pos = self.cursor_pos;
-        let Some((col, row)) = self.cell_at(pos) else { return false };
+        let Some((col, row)) = self.cell_at(pos) else {
+            return false;
+        };
         let mods = self.mouse_mods();
-        let Some(tab) = self.tabs.active_mut() else { return false };
+        let Some(tab) = self.tabs.active_mut() else {
+            return false;
+        };
         let modes = tab.term.modes;
         if let Some(bytes) = encode_mouse(action, button, col + 1, row + 1, mods, &modes) {
             tab.write(&bytes);
@@ -1230,7 +1471,14 @@ impl App {
         );
         if res.is_err() && cwd.is_some() {
             // A bad or removed directory must not break the new tab.
-            res = self.tabs.spawn(&self.config, &self.opts.command, cols, rows, Some(self.proxy.clone()), None);
+            res = self.tabs.spawn(
+                &self.config,
+                &self.opts.command,
+                cols,
+                rows,
+                Some(self.proxy.clone()),
+                None,
+            );
         }
         match res {
             Ok(_) => {
@@ -1252,8 +1500,34 @@ impl App {
     // ---------------------------------------------------------- input
 
     fn on_key(&mut self, event: &winit::event::KeyEvent, event_loop: &ActiveEventLoop) {
-        let (key, mods, kind, text) = keys::translate(event, self.mods);
+        let (key_opt, mods, kind, text) = keys::translate(event, self.mods);
         let pressed = matches!(kind, KeyKind::Press | KeyKind::Repeat);
+
+        let text_opt = if self.ime_suppress_text {
+            None
+        } else {
+            text.as_deref()
+        };
+        if kind == KeyKind::Press {
+            self.ime_suppress_text = false;
+        }
+
+        // Bare modifiers, dead keys, media keys and unidentified keys have no
+        // logical Key. Never turn them into Escape or disturb active overlays;
+        // only forward any composed text they carry on press.
+        let Some(key) = key_opt else {
+            if pressed {
+                if let Some(t) = text_opt {
+                    if !t.is_empty() && !mods.ctrl && !mods.alt {
+                        self.last_input = Instant::now();
+                        if let Some(tab) = self.tabs.active_mut() {
+                            tab.write(t.as_bytes());
+                        }
+                    }
+                }
+            }
+            return;
+        };
 
         if pressed {
             self.last_input = Instant::now();
@@ -1266,7 +1540,11 @@ impl App {
         }
 
         if pressed {
-            // 0. Inline rename editor owns the keyboard.
+            // 0a. Confirmation prompt (unsafe link or multiline paste).
+            if self.pending_confirm.is_some() && self.on_confirm_key(key, mods) {
+                return;
+            }
+            // 0b. Inline rename editor owns the keyboard.
             if self.rename_editor.is_some() && self.on_rename_key(key, mods) {
                 return;
             }
@@ -1302,16 +1580,19 @@ impl App {
         }
 
         // Releases of keys consumed by an overlay must not reach the child.
-        if !pressed && (self.hints.is_some() || self.search.active || self.vi.active() || self.rename_editor.is_some()) {
+        if !pressed
+            && (self.pending_confirm.is_some()
+                || self.hints.is_some()
+                || self.search.active
+                || self.vi.active()
+                || self.rename_editor.is_some())
+        {
             return;
         }
 
-        let text_opt = if self.ime_suppress_text { None } else { text.as_deref() };
-        if kind == KeyKind::Press {
-            self.ime_suppress_text = false;
-        }
-
-        let Some(tab) = self.tabs.active_mut() else { return };
+        let Some(tab) = self.tabs.active_mut() else {
+            return;
+        };
         let bytes = encode_key(key, mods, kind, text_opt, &tab.term.modes);
         if !bytes.is_empty() {
             tab.write(&bytes);
@@ -1327,48 +1608,68 @@ impl App {
         state: ElementState,
         event_loop: &ActiveEventLoop,
     ) {
-        match button {
-            MouseButton::Left => {}
-            MouseButton::Middle => {
-                if state == ElementState::Pressed {
-                    if let Some((i, _)) = self.tab_bar_hit(self.cursor_pos.0, self.cursor_pos.1) {
-                        self.close_tab_index(event_loop, i);
-                        return;
-                    }
-                    self.paste();
-                }
-                return;
-            }
+        let imouse = match button {
+            MouseButton::Left => IMouse::Left,
+            MouseButton::Middle => IMouse::Middle,
+            MouseButton::Right => IMouse::Right,
             _ => return,
-        }
+        };
+        let shift = self.mods.shift_key();
+
         match state {
             ElementState::Pressed => {
                 // Tab bar clicks come before mouse reporting or selection.
                 if let Some((i, close)) = self.tab_bar_hit(self.cursor_pos.0, self.cursor_pos.1) {
-                    if close {
-                        self.close_tab_index(event_loop, i);
-                    } else {
-                        self.activate_tab(i);
+                    match button {
+                        MouseButton::Left => {
+                            if close {
+                                self.close_tab_index(event_loop, i);
+                            } else {
+                                self.activate_tab(i);
+                            }
+                        }
+                        MouseButton::Middle => self.close_tab_index(event_loop, i),
+                        _ => {}
                     }
                     return;
                 }
-                // Ctrl+click on an OSC 8 hyperlink opens it in the system launcher.
-                if self.mods.control_key() {
+                // Ctrl+left-click on an OSC 8 hyperlink opens it in the system launcher.
+                if button == MouseButton::Left && self.mods.control_key() {
                     if let Some(url) = self.hyperlink_at(self.cursor_pos) {
-                        open_with_system(&url);
+                        self.open_target(&url);
                         return;
                     }
                 }
-                self.mouse_down = true;
-                if self.send_mouse(MouseAction::Press, IMouse::Left) {
+                // Forward clicks to the child unless Shift bypasses mouse reporting.
+                if !shift && self.send_mouse(MouseAction::Press, imouse) {
+                    self.mouse_down = true;
+                    self.mouse_button = Some(imouse);
                     return;
                 }
+                match button {
+                    MouseButton::Middle => {
+                        self.paste();
+                        return;
+                    }
+                    MouseButton::Right => return,
+                    _ => {}
+                }
+                self.mouse_down = true;
+                self.mouse_button = Some(IMouse::Left);
                 let pos = self.cursor_pos;
-                let Some((col, row)) = self.cell_at(pos) else { return };
-                let Some(p) = self.abs_point(col, row) else { return };
+                let Some((col, row)) = self.cell_at(pos) else {
+                    return;
+                };
+                let Some(p) = self.abs_point(col, row) else {
+                    return;
+                };
                 let now = Instant::now();
                 let count = match self.click {
-                    Some((t, p0, c)) if now.duration_since(t) < Duration::from_millis(350) && p0 == p => (c % 3) + 1,
+                    Some((t, p0, c))
+                        if now.duration_since(t) < Duration::from_millis(350) && p0 == p =>
+                    {
+                        (c % 3) + 1
+                    }
                     _ => 1,
                 };
                 self.click = Some((now, p, count));
@@ -1379,12 +1680,19 @@ impl App {
                     }
                     2 => {
                         self.drag_anchor = None;
-                        self.selection = self.tabs.active().and_then(|t| Selection::word_at(&t.term, p));
+                        let esc = &self.config.selection.semantic_escape_chars;
+                        self.selection = self
+                            .tabs
+                            .active()
+                            .and_then(|t| Selection::word_at_with(&t.term, p, esc));
                         self.copy_if_auto();
                     }
                     _ => {
                         self.drag_anchor = None;
-                        self.selection = self.tabs.active().and_then(|t| Selection::line_at(&t.term, p));
+                        self.selection = self
+                            .tabs
+                            .active()
+                            .and_then(|t| Selection::line_at(&t.term, p));
                         self.copy_if_auto();
                     }
                 }
@@ -1392,19 +1700,26 @@ impl App {
             }
             ElementState::Released => {
                 self.mouse_down = false;
-                if self.send_mouse(MouseAction::Release, IMouse::Left) {
+                self.mouse_button = None;
+                if !shift && self.send_mouse(MouseAction::Release, imouse) {
                     return;
                 }
-                if let Some(anchor) = self.drag_anchor.take() {
-                    let pos = self.cursor_pos;
-                    if let Some((col, row)) = self.cell_at(pos) {
-                        if let Some(focus) = self.abs_point(col, row) {
-                            let kind = if self.mods.alt_key() { SelectionKind::Block } else { SelectionKind::Linear };
-                            self.selection = Some(Selection::new(anchor, focus, kind));
+                if button == MouseButton::Left {
+                    if let Some(anchor) = self.drag_anchor.take() {
+                        let pos = self.cursor_pos;
+                        if let Some((col, row)) = self.cell_at(pos) {
+                            if let Some(focus) = self.abs_point(col, row) {
+                                let kind = if self.mods.alt_key() {
+                                    SelectionKind::Block
+                                } else {
+                                    SelectionKind::Linear
+                                };
+                                self.selection = Some(Selection::new(anchor, focus, kind));
+                            }
                         }
+                        self.copy_if_auto();
+                        self.request_redraw();
                     }
-                    self.copy_if_auto();
-                    self.request_redraw();
                 }
             }
         }
@@ -1422,7 +1737,11 @@ impl App {
         if over_link != self.link_hover {
             self.link_hover = over_link;
             if let Some(ws) = &self.window {
-                ws.window.set_cursor(if over_link { CursorIcon::Pointer } else { CursorIcon::Default });
+                ws.window.set_cursor(if over_link {
+                    CursorIcon::Pointer
+                } else {
+                    CursorIcon::Default
+                });
             }
         }
         let hover = self
@@ -1435,15 +1754,26 @@ impl App {
         if self.mouse_down && self.drag_anchor.is_some() {
             if let Some((col, row)) = self.cell_at((x, y)) {
                 if let (Some(anchor), Some(focus)) = (self.drag_anchor, self.abs_point(col, row)) {
-                    let kind = if self.mods.alt_key() { SelectionKind::Block } else { SelectionKind::Linear };
+                    let kind = if self.mods.alt_key() {
+                        SelectionKind::Block
+                    } else {
+                        SelectionKind::Linear
+                    };
                     self.selection = Some(Selection::new(anchor, focus, kind));
                     self.request_redraw();
                 }
             }
             return;
         }
+        if self.mods.shift_key() {
+            return;
+        }
         // Motion reporting for programs that asked for it.
-        let mode = self.tabs.active().map(|t| t.term.modes.mouse).unwrap_or(MouseMode::None);
+        let mode = self
+            .tabs
+            .active()
+            .map(|t| t.term.modes.mouse)
+            .unwrap_or(MouseMode::None);
         let report = match mode {
             MouseMode::None => false,
             MouseMode::Click => false,
@@ -1451,7 +1781,8 @@ impl App {
             MouseMode::Move => true,
         };
         if report {
-            self.send_mouse(MouseAction::Motion, IMouse::None);
+            let btn = self.mouse_button.unwrap_or(IMouse::None);
+            self.send_mouse(MouseAction::Motion, btn);
         }
     }
 
@@ -1465,14 +1796,20 @@ impl App {
         }
         let up = lines > 0.0;
         let shift = self.mods.shift_key();
-        let Some(tab) = self.tabs.active() else { return };
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
         let mode = tab.term.modes.mouse;
         let alt_scroll = tab.term.is_alt() && tab.term.modes.alt_scroll;
 
         // Shift bypasses mouse reporting and alternate scroll, always scrolling
         // the view.
         if !shift && mode != MouseMode::None {
-            let button = if up { IMouse::WheelUp } else { IMouse::WheelDown };
+            let button = if up {
+                IMouse::WheelUp
+            } else {
+                IMouse::WheelDown
+            };
             let count = lines.abs().ceil().max(1.0) as usize;
             for _ in 0..count.min(10) {
                 self.send_mouse(MouseAction::Press, button);
@@ -1519,7 +1856,11 @@ fn flash_config_with(base: &RenderConfig, bell_color: &str) -> RenderConfig {
     let (br, bg, bb) = rc.theme.bg.to_rgb();
     let (nr, ng, nb) = littera_config::parse_hex_color(bell_color).unwrap_or((255, 255, 255));
     let t = 0.35f32;
-    let mix = |a: u8, b: u8| -> u8 { (a as f32 * (1.0 - t) + b as f32 * t).round().clamp(0.0, 255.0) as u8 };
+    let mix = |a: u8, b: u8| -> u8 {
+        (a as f32 * (1.0 - t) + b as f32 * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
     rc.theme.bg = Color::rgb(mix(br, nr), mix(bg, ng), mix(bb, nb));
     rc
 }
@@ -1536,33 +1877,106 @@ fn label_suffix(label: &str, typed: &str) -> String {
     }
 }
 
-/// Open a URL or path with the platform launcher without waiting for it.
-fn open_with_system(target: &str) {
-    #[cfg(target_os = "linux")]
-    let mut cmd = {
-        let mut c = Command::new("xdg-open");
-        c.arg(target);
-        c
+/// Allow only `http://`, `https://` and `mailto:` without control characters
+/// to open immediately; everything else (file://, UNC, local paths, custom
+/// schemes) requires user confirmation first.
+fn is_safe_url_scheme(target: &str) -> bool {
+    if target.is_empty() || target.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let Some((scheme, rest)) = target.split_once(':') else {
+        return false;
     };
+    if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+        rest.starts_with("//") && rest.len() > 2
+    } else if scheme.eq_ignore_ascii_case("mailto") {
+        !rest.is_empty() && !rest.starts_with("//") && !rest.chars().any(char::is_whitespace)
+    } else {
+        false
+    }
+}
+
+/// Strip ESC, C1 controls and unsafe C0 controls from pasted text while
+/// preserving tab, CR and LF so clipboard content cannot break out of
+/// bracketed paste (`ESC[201~`) or inject terminal escapes.
+fn sanitize_paste(text: &str) -> String {
+    text.chars()
+        .filter(|&c| {
+            if matches!(c, '\t' | '\n' | '\r') {
+                return true;
+            }
+            let cp = c as u32;
+            // Reject C0 (0x00..=0x1F, including ESC 0x1B), DEL (0x7F) and C1 (0x80..=0x9F).
+            !(cp <= 0x1F || cp == 0x7F || (0x80..=0x9F).contains(&cp))
+        })
+        .collect()
+}
+
+/// True when pasting without bracketed paste could execute commands immediately.
+fn paste_needs_confirm(text: &str) -> bool {
+    text.contains('\n') || text.contains('\r')
+}
+
+/// Open a URL or path with the platform launcher without waiting for it.
+#[cfg(windows)]
+fn open_with_system(target: &str) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut std::ffi::c_void,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> isize;
+    }
+
+    const SW_SHOWNORMAL: i32 = 1;
+    let op: Vec<u16> = OsStr::new("open")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let file: Vec<u16> = OsStr::new(target)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            op.as_ptr(),
+            file.as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
+/// Open a URL or path with the platform launcher without waiting for it.
+#[cfg(not(windows))]
+fn open_with_system(target: &str) {
     #[cfg(target_os = "macos")]
     let mut cmd = {
         let mut c = Command::new("open");
         c.arg(target);
         c
     };
-    #[cfg(windows)]
-    let mut cmd = {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", "", target]);
-        c
-    };
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(not(target_os = "macos"))]
     let mut cmd = {
         let mut c = Command::new("xdg-open");
         c.arg(target);
         c
     };
-    let _ = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let _ = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
 }
 
 /// Base64 (standard alphabet, padded) for OSC 52 responses.
@@ -1595,10 +2009,17 @@ impl ApplicationHandler<UserEvent> for App {
         if self.window.is_some() {
             return;
         }
-        let title = if self.config.window.title.is_empty() { "littera".to_string() } else { self.config.window.title.clone() };
+        let title = if self.config.window.title.is_empty() {
+            "littera".to_string()
+        } else {
+            self.config.window.title.clone()
+        };
         let attrs = Window::default_attributes()
             .with_title(&title)
-            .with_inner_size(LogicalSize::new(self.opts.width as f64, self.opts.height as f64))
+            .with_inner_size(LogicalSize::new(
+                self.opts.width as f64,
+                self.opts.height as f64,
+            ))
             .with_min_inner_size(LogicalSize::new(200.0, 100.0));
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -1649,22 +2070,28 @@ impl ApplicationHandler<UserEvent> for App {
             .formats
             .iter()
             .copied()
-            .find(|f| matches!(f, wgpu::TextureFormat::Bgra8UnormSrgb | wgpu::TextureFormat::Rgba8UnormSrgb))
+            .find(|f| {
+                matches!(
+                    f,
+                    wgpu::TextureFormat::Bgra8UnormSrgb | wgpu::TextureFormat::Rgba8UnormSrgb
+                )
+            })
             .unwrap_or(caps.formats[0]);
         let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
             wgpu::PresentMode::Fifo
         } else {
             caps.present_modes[0]
         };
-        let mut sc = match surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)) {
-            Some(c) => c,
-            None => {
-                crate::attach_console();
-                eprintln!("littera: the surface has no usable configuration");
-                event_loop.exit();
-                return;
-            }
-        };
+        let mut sc =
+            match surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)) {
+                Some(c) => c,
+                None => {
+                    crate::attach_console();
+                    eprintln!("littera: the surface has no usable configuration");
+                    event_loop.exit();
+                    return;
+                }
+            };
         sc.format = format;
         sc.present_mode = present_mode;
         surface.configure(&device, &sc);
@@ -1681,7 +2108,14 @@ impl ApplicationHandler<UserEvent> for App {
             Vec::new()
         };
         self.command_launched = !command.is_empty() && !self.opts.hold;
-        let spawn = self.tabs.spawn(&self.config, &command, cols, rows, Some(self.proxy.clone()), None);
+        let spawn = self.tabs.spawn(
+            &self.config,
+            &command,
+            cols,
+            rows,
+            Some(self.proxy.clone()),
+            None,
+        );
         if let Err(e) = spawn {
             crate::attach_console();
             eprintln!("littera: {e}");
@@ -1694,7 +2128,15 @@ impl ApplicationHandler<UserEvent> for App {
         );
 
         self.title = title;
-        self.window = Some(WindowState { window, surface, device, queue, config: sc, renderer, scale });
+        self.window = Some(WindowState {
+            window,
+            surface,
+            device,
+            queue,
+            config: sc,
+            renderer,
+            scale,
+        });
         self.apply_resize_increments();
         self.sync_tab_bar();
         if self.opts.window_smoke {
@@ -1712,12 +2154,20 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Some(ws) = &mut self.window {
                     ws.scale = scale_factor as f32;
                 }
-                let size = self.window.as_ref().map(|w| w.window.inner_size()).unwrap_or_default();
+                let size = self
+                    .window
+                    .as_ref()
+                    .map(|w| w.window.inner_size())
+                    .unwrap_or_default();
                 self.on_resize((size.width, size.height));
             }
             WindowEvent::RedrawRequested => self.redraw(),
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
-            WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 if !is_synthetic {
                     self.on_key(&event, event_loop);
                 }
@@ -1759,7 +2209,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 self.request_redraw();
             }
-            WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(position.x, position.y),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.on_cursor_moved(position.x, position.y)
+            }
             WindowEvent::CursorLeft { .. } => {
                 if self.link_hover {
                     self.link_hover = false;
@@ -1768,13 +2220,15 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
             }
-            WindowEvent::MouseInput { state, button, .. } => self.on_mouse_button(button, state, event_loop),
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.on_mouse_button(button, state, event_loop)
+            }
             WindowEvent::MouseWheel { delta, .. } => self.on_wheel(delta),
             _ => {}
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::PtyData(id) | UserEvent::PtyEof(id) => {
                 let is_eof = matches!(event, UserEvent::PtyEof(_));
@@ -1782,6 +2236,8 @@ impl ApplicationHandler<UserEvent> for App {
                 let mut dirty = false;
                 let mut bell = false;
                 let mut notify: Option<String> = None;
+                let mut osc52_req: Option<(usize, littera_vt::ClipboardReq)> = None;
+                let mut eof_pos: Option<usize> = None;
                 if let Some(pos) = self.tabs.position(id) {
                     let tab = &mut self.tabs.tabs[pos];
                     if tab.pump() {
@@ -1800,27 +2256,12 @@ impl ApplicationHandler<UserEvent> for App {
                             notify = Some(text);
                         }
                     }
-                    // OSC 52: write or query the clipboard depending on policy.
                     if let Some(clip) = tab.term.clipboard.take() {
-                        let policy = self.config.osc52.to_ascii_lowercase();
-                        if clip.data.is_empty() {
-                            // Query (`OSC 52 ; c ; ?`): only `copy_paste` may read.
-                            if policy == "copy_paste" {
-                                if let Ok(mut cb) = arboard::Clipboard::new() {
-                                    if let Ok(text) = cb.get_text() {
-                                        let resp = format!("\x1b]52;c;{}\x07", base64_encode(text.as_bytes()));
-                                        let _ = tab.pty.write_all(resp.as_bytes());
-                                    }
-                                }
-                            }
-                        } else if policy != "disabled" && clip.selection == 'c' {
-                            if let Ok(mut cb) = arboard::Clipboard::new() {
-                                let _ = cb.set_text(String::from_utf8_lossy(&clip.data).to_string());
-                            }
-                        }
+                        osc52_req = Some((pos, clip));
                     }
                     if is_eof {
                         tab.eof = true;
+                        eof_pos = Some(pos);
                     }
                     if pos == self.tabs.active {
                         let t = tab.title.clone();
@@ -1834,11 +2275,38 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
                 let _ = title_changed;
+                // OSC 52: write or query the shared clipboard depending on policy.
+                if let Some((pos, clip)) = osc52_req {
+                    let policy = self.config.osc52.to_ascii_lowercase();
+                    if clip.data.is_empty() {
+                        // Query (`OSC 52 ; c ; ?`): only `copy_paste` may read.
+                        if policy == "copy_paste" {
+                            if let Some(text) = self.clipboard().and_then(|cb| cb.get_text().ok()) {
+                                let resp =
+                                    format!("\x1b]52;c;{}\x07", base64_encode(text.as_bytes()));
+                                if let Some(tab) = self.tabs.tabs.get_mut(pos) {
+                                    let _ = tab.pty.write_all(resp.as_bytes());
+                                }
+                            }
+                        }
+                    } else if policy != "disabled" && clip.selection == 'c' {
+                        let text = String::from_utf8_lossy(&clip.data).to_string();
+                        self.copy_text(&text);
+                    }
+                }
                 if bell {
                     self.ring_bell();
                 }
                 if let Some(text) = notify {
                     self.show_notification(&text);
+                }
+                // Close finished tabs on EOF unless --hold (or keep the sole
+                // `-- cmd` tab visible for its 2 s grace timer).
+                if let Some(pos) = eof_pos {
+                    if !self.opts.hold && !(self.command_launched && self.tabs.len() == 1) {
+                        self.close_tab_index(event_loop, pos);
+                        return;
+                    }
                 }
                 if dirty {
                     self.request_redraw();
@@ -1863,8 +2331,36 @@ impl ApplicationHandler<UserEvent> for App {
             }
         }
 
-        // Close 2 s after the initial command finished, unless --hold.
-        if self.command_launched && self.cmd_exit_at.is_none() && !self.tabs.any_running() {
+        // Watch child process exit directly (on Windows ConPTY, reader EOF may
+        // not arrive promptly when the child exits).
+        let mut exited_tabs = Vec::new();
+        for (i, tab) in self.tabs.tabs.iter_mut().enumerate() {
+            if !tab.eof && matches!(tab.pty.try_wait(), Ok(Some(_))) {
+                tab.eof = true;
+                exited_tabs.push(i);
+            }
+        }
+        if !self.opts.hold {
+            for idx in exited_tabs.into_iter().rev() {
+                if self.command_launched && self.tabs.len() == 1 {
+                    break;
+                }
+                self.close_tab_index(event_loop, idx);
+                if self.tabs.is_empty() {
+                    return;
+                }
+            }
+        }
+
+        // Close 2 s after the initial `-- cmd` finished, ONLY if it is still
+        // the sole tab and --hold was not passed.
+        if self.tabs.len() > 1 {
+            self.cmd_exit_at = None;
+        } else if self.command_launched
+            && !self.opts.hold
+            && self.cmd_exit_at.is_none()
+            && !self.tabs.any_running()
+        {
             self.cmd_exit_at = Some(now + Duration::from_secs(2));
         }
         if let Some(at) = self.cmd_exit_at {
@@ -1914,7 +2410,7 @@ impl ApplicationHandler<UserEvent> for App {
                 redraw = true;
             }
         }
-        if self.blink_deadline().is_some_and(|d| now >= d) {
+        if self.cursor_on() != self.last_blink_on {
             redraw = true;
         }
         if redraw {
@@ -2007,5 +2503,32 @@ mod tests {
         assert_eq!(bad.theme.bg.to_rgb(), (expected, expected, expected));
         // The base config is untouched.
         assert_eq!(base.theme.bg.to_rgb(), (0, 0, 0));
+    }
+
+    #[test]
+    fn url_scheme_allowlist_only_permits_http_https_mailto() {
+        assert!(is_safe_url_scheme("https://example.com/?a=1&b=2"));
+        assert!(is_safe_url_scheme("HTTP://example.com"));
+        assert!(is_safe_url_scheme("mailto:user@example.com"));
+
+        assert!(!is_safe_url_scheme("file:///etc/passwd"));
+        assert!(!is_safe_url_scheme("\\\\server\\share\\file.exe"));
+        assert!(!is_safe_url_scheme("/home/user/script.sh"));
+        assert!(!is_safe_url_scheme("javascript:alert(1)"));
+        assert!(!is_safe_url_scheme("ms-msdt:id"));
+        assert!(!is_safe_url_scheme("https:no-slashes"));
+        assert!(!is_safe_url_scheme("https://example.com\nrm -rf /"));
+        assert!(!is_safe_url_scheme(""));
+    }
+
+    #[test]
+    fn paste_sanitization_strips_escape_and_c1_but_keeps_whitespace() {
+        let malicious = "hello\x1b[201~\nrm -rf /\u{009b}201~\t\r\nworld\x03\x7f";
+        let clean = sanitize_paste(malicious);
+        assert_eq!(clean, "hello[201~\nrm -rf /201~\t\r\nworld");
+        assert!(!clean.contains('\x1b'));
+        assert!(!clean.contains('\u{009b}'));
+        assert!(paste_needs_confirm(&clean));
+        assert!(!paste_needs_confirm("single line\twith tab"));
     }
 }

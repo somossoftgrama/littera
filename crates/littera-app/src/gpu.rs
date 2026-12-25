@@ -38,5 +38,8 @@ pub fn request_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Qu
 
 pub fn describe(adapter: &wgpu::Adapter) -> GpuInfo {
     let info = adapter.get_info();
-    GpuInfo { adapter_name: info.name.clone(), backend: info.backend }
+    GpuInfo {
+        adapter_name: info.name.clone(),
+        backend: info.backend,
+    }
 }

@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 use littera_config::Config;
 use littera_render::{Renderer, ViewState};
 
+use crate::Options;
 use crate::app::render_config;
 use crate::gpu;
 use crate::search::{self, SearchState};
 use crate::tabs::{Tabs, shell_command};
-use crate::Options;
 
 /// Minimal PNG writer: 8-bit RGBA, one IDAT, filter 0 per scanline.
 fn write_png(path: &std::path::Path, width: u32, height: u32, rgba: &[u8]) -> std::io::Result<()> {
@@ -123,7 +123,11 @@ pub fn run(opts: &Options, cfg: &Config) -> Result<(), String> {
         tab.flush_sync();
     }
 
-    let mut view_state = ViewState { cursor_visible: true, selection: None, ..ViewState::default() };
+    let mut view_state = ViewState {
+        cursor_visible: true,
+        selection: None,
+        ..ViewState::default()
+    };
     if let Some(tab) = tabs.active_mut() {
         // `--scroll N`: look N lines up into the scrollback.
         if opts.scroll != 0 {
@@ -144,7 +148,11 @@ pub fn run(opts: &Options, cfg: &Config) -> Result<(), String> {
 
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("littera-screenshot"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -166,7 +174,9 @@ pub fn run(opts: &Options, cfg: &Config) -> Result<(), String> {
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("littera-readback-enc") });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("littera-readback-enc"),
+    });
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture: &texture,
@@ -176,9 +186,17 @@ pub fn run(opts: &Options, cfg: &Config) -> Result<(), String> {
         },
         wgpu::TexelCopyBufferInfo {
             buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(height) },
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(height),
+            },
         },
-        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
     );
     queue.submit(Some(encoder.finish()));
 
@@ -190,9 +208,13 @@ pub fn run(opts: &Options, cfg: &Config) -> Result<(), String> {
     device
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(|e| format!("gpu poll failed: {e}"))?;
-    rx.recv().map_err(|_| "gpu map callback lost".to_string())?.map_err(|e| format!("gpu map failed: {e}"))?;
+    rx.recv()
+        .map_err(|_| "gpu map callback lost".to_string())?
+        .map_err(|e| format!("gpu map failed: {e}"))?;
 
-    let data = slice.get_mapped_range().map_err(|e| format!("gpu map range failed: {e}"))?;
+    let data = slice
+        .get_mapped_range()
+        .map_err(|e| format!("gpu map range failed: {e}"))?;
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for row in 0..height {
         let start = (row * padded) as usize;

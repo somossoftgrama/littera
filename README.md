@@ -12,7 +12,7 @@ binaries for Linux (x86_64, aarch64) and Windows (x86_64): Linux needs glibc
 [RELEASE_NOTES.md](RELEASE_NOTES.md) for what is in the release and
 [docs/plan.md](docs/plan.md) for what comes next.
 
-Website: <https://somossoftgrama.github.io/littera/> (sources in `docs/`, deployed with GitHub Pages).
+Website: <https://littera.softgrama.com/> (sources in `docs/`, deployed to Cloudflare Pages with `scripts/deploy-cloudflare.sh`; the `pages` workflow is a GitHub Pages fallback).
 
 ## Features
 

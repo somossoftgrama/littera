@@ -83,6 +83,11 @@ else
   echo "package.sh: note: $CONFIG_EXAMPLE not found, skipping example config"
 fi
 
+if [[ -d "$ROOT/contrib/shell-integration" ]]; then
+  mkdir -p "$STAGE_DIR/contrib"
+  cp -r "$ROOT/contrib/shell-integration" "$STAGE_DIR/contrib/"
+fi
+
 # Translate a POSIX path to a Windows path when running under Git Bash.
 to_win() {
   if command -v cygpath >/dev/null 2>&1; then

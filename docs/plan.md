@@ -12,7 +12,7 @@ Decisiones tomadas (24 dic 2026):
 
 | Métrica | Meta | Medido (24 dic, aarch64, release) |
 |---|---|---|
-| Binario | ≤ 4 MB | 4,051,016 bytes (4.05 MB, 3.86 MiB); 3,746,136 (3.75 MB) sin Wayland |
+| Binario | ≤ 4 MB | 4,053,032 bytes (4.05 MB, 3.86 MiB); 3,746,136 (3.75 MB) sin Wayland |
 | RAM (RSS máximo) | ≤ 30 MB | Linux 101–106 MB (llvmpipe); Windows 11 + GT 730 + DX12: 152 MB WS; no alcanzable con wgpu |
 | Arranque | ≤ 100 ms | Linux: 0.16–0.27 s a primer frame (0.07 s init del driver); Windows: 111 ms hasta ventana |
 | Latencia de tecla | ≤ 5 ms | sin medir (hace falta sesión interactiva) |

@@ -29,13 +29,13 @@ line "  ${AMBER}5c7f2a3${RESET} keyboard hints for links, paths and hashes"
 line ""
 
 # Box-drawn table
-line "  ${BLUE}┌──────────────┬────────────┬──────────┐${RESET}"
-line "  ${BLUE}│${RESET} ${BONE}${BOLD}feature      ${RESET}${BLUE}│${RESET} ${BONE}${BOLD}keys       ${RESET}${BLUE}│${RESET} ${BONE}${BOLD}status   ${RESET}${BLUE}│${RESET}"
-line "  ${BLUE}├──────────────┼────────────┼──────────┤${RESET}"
-line "  ${BLUE}│${RESET} search       ${BLUE}│${RESET} Ctrl+Shift ${BLUE}│${RESET} ${MINT}● ready${RESET}  ${BLUE}│${RESET}"
-line "  ${BLUE}│${RESET} vi mode      ${BLUE}│${RESET} Ctrl+Space ${BLUE}│${RESET} ${MINT}● ready${RESET}  ${BLUE}│${RESET}"
-line "  ${BLUE}│${RESET} hints        ${BLUE}│${RESET} Ctrl+Shift ${BLUE}│${RESET} ${AMBER}○ soon${RESET}   ${BLUE}│${RESET}"
-line "  ${BLUE}└──────────────┴────────────┴──────────┘${RESET}"
+line "  ${BLUE}┌──────────────┬──────────────────┬──────────┐${RESET}"
+line "  ${BLUE}│${RESET} ${BONE}${BOLD}feature      ${RESET}${BLUE}│${RESET} ${BONE}${BOLD}keys             ${RESET}${BLUE}│${RESET} ${BONE}${BOLD}status   ${RESET}${BLUE}│${RESET}"
+line "  ${BLUE}├──────────────┼──────────────────┼──────────┤${RESET}"
+line "  ${BLUE}│${RESET} search       ${BLUE}│${RESET} Ctrl+Shift+F     ${BLUE}│${RESET} ${MINT}● ready${RESET}  ${BLUE}│${RESET}"
+line "  ${BLUE}│${RESET} vi mode      ${BLUE}│${RESET} Ctrl+Shift+Space ${BLUE}│${RESET} ${MINT}● ready${RESET}  ${BLUE}│${RESET}"
+line "  ${BLUE}│${RESET} hints        ${BLUE}│${RESET} Ctrl+Shift+O     ${BLUE}│${RESET} ${MINT}● ready${RESET}  ${BLUE}│${RESET}"
+line "  ${BLUE}└──────────────┴──────────────────┴──────────┘${RESET}"
 line ""
 
 # Truecolor gradient bar

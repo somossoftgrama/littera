@@ -6,13 +6,26 @@ terminal actually use, instead of trying to include everything.
 
 ![littera terminal window](docs/images/hero.png)
 
-This is release **0.1.0**. The [releases page](../../releases) has prebuilt
+This is release **0.1.1**. The [releases page](../../releases) has prebuilt
 binaries for Linux (x86_64, aarch64) and Windows (x86_64): Linux needs glibc
-2.39 or newer, Windows needs DirectX 12 or Vulkan. See
-[RELEASE_NOTES.md](RELEASE_NOTES.md) for what is in the release and
-[docs/plan.md](docs/plan.md) for what comes next.
+2.39 or newer, Windows needs DirectX 12 or OpenGL (GLES). See
+[RELEASE_NOTES.md](RELEASE_NOTES.md) for what is in the release.
 
-Website: <https://littera.softgrama.com/> (sources in `docs/`, deployed to Cloudflare Pages with `scripts/deploy-cloudflare.sh`; the `pages` workflow is a GitHub Pages fallback).
+Website: <https://littera.softgrama.com/> (sources in `docs/`, deployed to Cloudflare Pages with `scripts/deploy-cloudflare.sh`).
+
+## Quick start (prebuilt binary)
+
+Download the archive for your platform from the [releases page](../../releases),
+verify it against `SHA256SUMS`, unpack it and run:
+
+```sh
+# Linux (x86_64 or aarch64)
+tar -xzf littera-0.1.1-x86_64-unknown-linux-gnu.tar.gz
+cd littera-0.1.1-x86_64-unknown-linux-gnu
+./littera
+```
+
+On Windows, unzip `littera-0.1.1-x86_64-pc-windows-msvc.zip` and run `littera.exe`.
 
 ## Features
 
@@ -32,8 +45,8 @@ Website: <https://littera.softgrama.com/> (sources in `docs/`, deployed to Cloud
 - **Modern input**: kitty keyboard protocol, SGR mouse reporting, wheel
   scrolling in full-screen programs, Shift always bypasses mouse capture.
 - **Comforts**: font zoom, configuration hot reload and `import`, keybindings
-  with per-mode filters, copy-on-select, confirm before closing a busy window,
-  bell command and visual flash.
+  with per-mode filters, copy-on-select, optional confirmation before closing a
+  busy window, bell command and visual flash.
 - **Scripts and headless boxes**: `--screenshot out.png`, `--hold`.
 
 ## Screenshots
@@ -81,7 +94,10 @@ bash scripts/build-release.sh -p littera-app --no-default-features   # 3.75 MB, 
 ```
 
 Config lives in `$LITTERA_CONFIG`, `$XDG_CONFIG_HOME/littera/config.toml` or
-`~/.config/littera/config.toml` (see `crates/littera-config/examples/config.toml`).
+`~/.config/littera/config.toml` on Linux/macOS, and `%APPDATA%\littera\config.toml`
+on Windows (see `crates/littera-config/examples/config.toml`).
+
+Building from source on Linux requires `lld` (`apt-get install lld`) and Rust 1.99+.
 
 Default keys (all rebindable in `[keys]`):
 
@@ -105,7 +121,7 @@ always scrolls, even when the app captures the mouse).
 ## Verification
 
 ```sh
-cargo test --workspace              # 462 tests
+cargo test --workspace              # 481 tests
 ./scripts/difftest.sh               # 25 cases compared against tmux capture-pane
 ./scripts/screenshot.sh             # offscreen PNG via llvmpipe (no display)
 ./scripts/window-smoke.sh           # real window under xvfb-run
@@ -125,7 +141,7 @@ differences where tmux departs from the standard:
 
 | Item | Value |
 |---|---|
-| `littera` binary | 4,053,032 bytes (4.05 MB, 3.86 MiB) |
+| `littera` binary (ARM64 / Windows / x86_64) | 4.06 MB / 4.47 MB / 5.03 MB |
 | `littera` binary, X11 only (`--no-default-features`) | 3,746,136 bytes (3.75 MB, 3.57 MiB) |
 | Release archive (tar.gz) | 2.28 MB |
 | `vt-dump` binary | 529 KB |
@@ -135,7 +151,7 @@ differences where tmux departs from the standard:
 | Startup to first screenshot frame | 0.16–0.27 s (0.07 s is adapter+device init on llvmpipe) |
 | Offscreen screenshot 900x520, 104x28 grid | 2912 cells, valid PNG, no display |
 | Window smoke under Xvfb (llvmpipe Vulkan) | 72 frames in 1.5 s, 3224 cells |
-| 462 tests | ~3 s once compiled |
+| 481 tests | ~3 s once compiled |
 | Cold release build of the workspace | ~4 min on 2 vCPU |
 
 Size history: 5.84 MB at the end of phase 1, 4.00 MB after the trim pass.
@@ -159,7 +175,7 @@ have no client-side title bar unless the compositor draws one.
 - Linux builds need `lld` (`apt-get install lld`); `.cargo/config.toml` selects
   it, and `scripts/build-release.sh` runs the post-link trim. Plain
   `cargo build --release` gives a working 4.7 MB binary; the script gives 4.0 MB.
-- X11 needs `libxkbcommon-x11` (winit requirement). Installed on the VPS.
+- X11 needs `libxkbcommon-x11` (winit requirement).
 - GPU-less machines work through Mesa lavapipe (Vulkan software): set
   `WGPU_BACKEND=vulkan` and `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`.
 - Windows was verified on real hardware (Windows 11, GeForce GT 730, DX12):
@@ -179,4 +195,8 @@ have no client-side title bar unless the compositor draws one.
   `Row::wrapped`); the alternate screen truncates and pads.
 - Emoji render as monochrome masks for now (the atlas is R8 coverage).
 - Not in the core yet: sixel and kitty graphics, OSC 1337, DCS passthrough,
-  bidi, mode 2027 grapheme widths. Tracked in docs/plan.md.
+  bidi, mode 2027 grapheme widths.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -622,23 +622,28 @@ figure.showcase:hover img[data-tilt] {
   content: "\00a0";
 }
 
-.demo-screen .line.prompt {
+.demo-screen .line.prompt,
+.demo-screen .line .prompt {
   color: var(--mint);
 }
 
-.demo-screen .line.ok {
+.demo-screen .line.ok,
+.demo-screen .line .ok {
   color: var(--mint-bright);
 }
 
-.demo-screen .line.dim {
+.demo-screen .line.dim,
+.demo-screen .line .dim {
   color: var(--muted);
 }
 
-.demo-screen .line.accent {
+.demo-screen .line.accent,
+.demo-screen .line .accent {
   color: var(--amber);
 }
 
-.demo-screen .line.err {
+.demo-screen .line.err,
+.demo-screen .line .err {
   color: var(--red);
 }
 
@@ -1179,15 +1184,15 @@ figure.showcase:hover img[data-tilt] {
    scroll reveal
    -------------------------------------------------------------------------- */
 
-[data-reveal] {
+.js [data-reveal] {
   opacity: 0;
   transform: translateY(14px);
   transition: opacity .7s var(--ease), transform .7s var(--ease);
 }
 
-.feature-card[data-reveal],
-.platform-card[data-reveal],
-.shot[data-reveal] {
+.js .feature-card[data-reveal],
+.js .platform-card[data-reveal],
+.js .shot[data-reveal] {
   transition:
     opacity .7s var(--ease),
     transform .7s var(--ease),
@@ -1196,7 +1201,7 @@ figure.showcase:hover img[data-tilt] {
     box-shadow .4s ease;
 }
 
-[data-reveal].is-visible {
+.js [data-reveal].is-visible {
   opacity: 1;
   transform: translateY(0);
 }
@@ -1483,13 +1488,45 @@ figure.showcase:hover img[data-tilt] {
   background: var(--panel);
 }
 
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  padding: 10px 16px;
+  background: var(--mint);
+  color: #091310;
+  font-weight: 600;
+  border-radius: 0 0 8px 0;
+  z-index: 1000;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
+@media (max-width: 640px) {
+  .footer-nav a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 6px;
+  }
+}
+
 .thumb img {
   display: block;
   width: 100%;
   height: auto;
   aspect-ratio: 16 / 10;
-  object-fit: cover;
-  object-position: center top;
+  object-fit: contain;
+  object-position: left top;
+  background: var(--bg);
   border-radius: 10px;
 }
 

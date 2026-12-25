@@ -4,7 +4,7 @@
 # Archive layout:
 #   littera-<version>-<triple>/littera[.exe]
 #   littera-<version>-<triple>/README.md
-#   littera-<version>-<triple>/docs/plan.md
+#   littera-<version>-<triple>/LICENSE
 #   littera-<version>-<triple>/crates/littera-config/examples/config.toml (if present)
 #
 # Linux/Unix triples produce dist/littera-<version>-<triple>.tar.gz; Windows
@@ -55,7 +55,7 @@ if [[ ! -f "$BIN" ]]; then
   die "release binary not found: $BIN (build it with: cargo build --release --bin littera)"
 fi
 
-for required in README.md docs/plan.md; do
+for required in README.md LICENSE; do
   [[ -f "$ROOT/$required" ]] || die "missing required file: $required"
 done
 
@@ -69,11 +69,11 @@ cleanup() {
 trap cleanup EXIT
 
 rm -rf "$STAGE_DIR"
-mkdir -p "$STAGE_DIR/docs"
+mkdir -p "$STAGE_DIR"
 
 cp "$BIN" "$STAGE_DIR/littera$EXE"
 cp "$ROOT/README.md" "$STAGE_DIR/README.md"
-cp "$ROOT/docs/plan.md" "$STAGE_DIR/docs/plan.md"
+cp "$ROOT/LICENSE" "$STAGE_DIR/LICENSE"
 
 CONFIG_EXAMPLE="$ROOT/crates/littera-config/examples/config.toml"
 if [[ -f "$CONFIG_EXAMPLE" ]]; then

@@ -1,29 +1,31 @@
 #!/usr/bin/env bash
 # Deploy the landing page (docs/) to Cloudflare Pages.
 #
-# Project: littera -> https://littera-6w6.pages.dev, custom domain
-#          https://littera.softgrama.com (CNAME littera -> littera-6w6.pages.dev
-#          in Porkbun, domain attached to the Pages project).
-# The Cloudflare token lives on the VPS only; see the
-# cloudflare-workers-static-sites skill. Never print it.
+# Required environment variables (unless --build is passed):
+#   CLOUDFLARE_API_TOKEN   Cloudflare API token with Pages deploy permission
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account ID
+# Optional:
+#   PAGES_PROJECT          Cloudflare Pages project name (default: littera)
+#   WRANGLER               path to wrangler binary (default: wrangler from PATH)
 #
 # Usage: scripts/deploy-cloudflare.sh [--build]
 #   --build  only assemble the publish directory and list it
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ENV_FILE="${CLOUDFLARE_ENV_FILE:-$HOME/.hermes/profiles/michelangelo/.env.cloudflare}"
-WRANGLER="${WRANGLER:-$HOME/work/sg-cf/cf/node_modules/.bin/wrangler}"
 PROJECT="${PAGES_PROJECT:-littera}"
+WRANGLER="${WRANGLER:-wrangler}"
 
 STAGE="$(mktemp -d)"
 cleanup() { rm -rf "$STAGE"; }
 trap cleanup EXIT
 
-# Publish only the site: no plan.md, no .nojekyll, no sources or scripts.
-cp -r "$ROOT/docs/index.html" "$ROOT/docs/404.html" "$ROOT/docs/style.css" \
-      "$ROOT/docs/icon.png" "$ROOT/docs/favicon.ico" "$ROOT/docs/_headers" \
-      "$ROOT/docs/js" "$ROOT/docs/images" "$STAGE/"
+# Publish only the site files.
+for item in index.html 404.html style.css icon.png favicon.ico _headers sitemap.xml js images; do
+  if [[ -e "$ROOT/docs/$item" ]]; then
+    cp -r "$ROOT/docs/$item" "$STAGE/"
+  fi
+done
 
 if [[ "${1:-}" == "--build" ]]; then
   echo "staged publish directory:"
@@ -31,11 +33,13 @@ if [[ "${1:-}" == "--build" ]]; then
   exit 0
 fi
 
-set -a
-. "$ENV_FILE"
-set +a
-export CLOUDFLARE_API_TOKEN="$CF_API_TOKEN"
-export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"
+: "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN must be set}"
+: "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID must be set}"
+command -v "$WRANGLER" >/dev/null 2>&1 || {
+  echo "deploy-cloudflare.sh: wrangler not found (set WRANGLER or add it to PATH)" >&2
+  exit 1
+}
+
 export WRANGLER_SEND_METRICS=false
 
 "$WRANGLER" pages deploy "$STAGE" --project-name="$PROJECT" --branch=main --commit-dirty=true

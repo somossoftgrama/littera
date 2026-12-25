@@ -13,6 +13,10 @@
 (function () {
   'use strict';
 
+  if (document.documentElement) {
+    document.documentElement.classList.add('js');
+  }
+
   var reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   function prefersReducedMotion() {
@@ -315,7 +319,7 @@
     var SPACE = /\s/;
     var duration = 900;
     var start = -1;
-    var lastBurst = 0;
+    var lastBurst = -Infinity;
     var burst = [];
 
     function randomChar() {
@@ -395,7 +399,7 @@
       {
         cls: 'dim',
         segs: [
-          { cls: 'accent', text: '  littera 0.1.0' },
+          { cls: 'accent', text: '  littera 0.1.1' },
           { cls: 'dim', text: '   gpu: wgpu (Vulkan/DX12)   binary 4.05 MB' }
         ]
       },
@@ -421,7 +425,7 @@
       {
         cls: 'ok',
         segs: [
-          { cls: 'ok', text: 'test result: ok. 464 passed; 0 failed; 0 ignored' }
+          { cls: 'ok', text: 'test result: ok. 481 passed; 0 failed; 0 ignored' }
         ]
       },
       {
@@ -434,7 +438,7 @@
       {
         cls: 'err',
         segs: [
-          { cls: 'err', text: "error: unexpected argument '--unknown-flag'" }
+          { cls: 'err', text: 'littera: unknown option --unknown-flag' }
         ]
       },
       {
@@ -456,7 +460,7 @@
     // hold even if the stylesheet treats every span inside the pre as a block.
     function makeLine(spec) {
       var lineEl = document.createElement('span');
-      lineEl.className = 'demo-line' + (spec.cls ? ' ' + spec.cls : '');
+      lineEl.className = 'line' + (spec.cls ? ' ' + spec.cls : '');
       lineEl.style.display = 'block';
       var segEls = [];
       for (var i = 0; i < spec.segs.length; i++) {

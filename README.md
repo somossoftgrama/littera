@@ -68,6 +68,7 @@ differences where tmux departs from the standard:
 | `vt-dump` binary | 529 KB |
 | 200k lines through pty + parser | 0.10 s, ~5 MB RSS |
 | RSS, real window under Xvfb (llvmpipe) | 106 MB max (75 MB is the software Vulkan driver floor) |
+| Windows 11, GT 730 (DX12): window handle / working set | 111 ms / 152 MB |
 | Startup to first screenshot frame | 0.16–0.27 s (0.07 s is adapter+device init on llvmpipe) |
 | Offscreen screenshot 900x520, 104x28 grid | 2912 cells, valid PNG, no display |
 | Window smoke under Xvfb (llvmpipe Vulkan) | 72 frames in 1.5 s, 3224 cells |

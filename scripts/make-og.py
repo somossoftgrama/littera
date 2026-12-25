@@ -104,30 +104,32 @@ def draw_glyphs(base):
 
 
 def compose_showcase(base):
-    """Scale, shadow and place the angled showcase so it bleeds off the right."""
+    """Place the flat code screenshot on the right with rounded corners and shadow."""
     src = Image.open(SHOWCASE_PATH).convert("RGBA")
-    crop = src.crop(SHOWCASE_CROP)
-    sw = round(crop.width * SHOWCASE_SCALE)
-    sh = round(crop.height * SHOWCASE_SCALE)
-    scaled = crop.resize((sw, sh), Image.LANCZOS)
+    sw = 720
+    sh = round(src.height * (sw / src.width))
+    scaled = src.resize((sw, sh), Image.LANCZOS)
 
-    # Align the panel's left edge with PANEL_LEFT and centre it vertically.
-    ox = round(SHOWCASE_PANEL_X - (175 - SHOWCASE_CROP[0]) * SHOWCASE_SCALE)
-    panel_cy_in_crop = ((195 + 760) / 2.0) - SHOWCASE_CROP[1]
-    oy = round(SHOWCASE_PANEL_CENTER_Y - panel_cy_in_crop * SHOWCASE_SCALE)
+    radius = 16
+    mask = Image.new("L", (sw, sh), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, sw - 1, sh - 1), radius=radius, fill=255)
+    scaled.putalpha(mask)
+    bd = ImageDraw.Draw(scaled)
+    bd.rounded_rectangle((0, 0, sw - 1, sh - 1), radius=radius, outline=(255, 255, 255, 36), width=2)
 
-    # Drop shadow: only the opaque panel silhouette, blurred and offset.
+    ox = 636
+    oy = round((H - sh) / 2)
+
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    silhouette = scaled.getchannel("A").point(lambda v: 255 if v > 200 else 0)
-    shadow.paste((0, 0, 0, 255), (ox + 10, oy + 26), silhouette)
-    shadow = shadow.filter(ImageFilter.GaussianBlur(34))
+    shadow.paste((0, 0, 0, 255), (ox + 8, oy + 22), mask)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(30))
     shadow.putalpha(shadow.getchannel("A").point(lambda v: int(v * 0.62)))
     base.alpha_composite(shadow)
 
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     layer.paste(scaled, (ox, oy))
-    base.alpha_composite(layer)  # the canvas clips the right side cleanly
-    return {"x": ox, "y": oy, "w": sw, "h": sh, "panel_left": SHOWCASE_PANEL_X}
+    base.alpha_composite(layer)
+    return {"x": ox, "y": oy, "w": sw, "h": sh, "panel_left": ox}
 
 
 def paste_icon(base, size, x, top):

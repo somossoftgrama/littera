@@ -442,7 +442,7 @@ pub fn default_bindings() -> Vec<Binding> {
                 mods: cmd,
             },
             B {
-                action: Action::OpenSearch,
+                action: Action::SearchForward,
                 key: Key::Char('f'),
                 mods: cmd,
             },

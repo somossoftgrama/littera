@@ -1,100 +1,128 @@
 # littera 0.1.0
 
-A terminal emulator written in Rust: small, fast, GPU-rendered, and built around
-the features a power user actually reaches for.
+littera is a terminal emulator: the window where you type commands. This one is
+written in Rust, draws with your graphics card, and weighs about 4 MB. It began
+as a small experiment and this is its first public release.
 
-This is the first public release. It runs on Linux (X11 and Wayland) and on
-Windows 10/11, from a single binary of about 4 MB.
+If you have used a terminal before, you will feel at home in a minute. If you
+live in one all day, littera has a few extras you may enjoy: searchable
+scrollback, a keyboard mode like the one in vim, and shortcuts to open links or
+copy paths without reaching for the mouse.
 
 ## Download
 
 | Platform | File | Requires |
 |---|---|---|
-| Linux x86_64 | `littera-0.1.0-x86_64-unknown-linux-gnu.tar.gz` | glibc 2.39+ (Ubuntu 24.04, Debian 13, Fedora 40 or newer) |
-| Linux aarch64 | `littera-0.1.0-aarch64-unknown-linux-gnu.tar.gz` | glibc 2.39+ |
-| Windows 10/11 x86_64 | `littera-0.1.0-x86_64-pc-windows-msvc.zip` | DX12 or Vulkan (tested on a GeForce GT 730) |
+| Linux x86_64 | `littera-0.1.0-x86_64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40...) |
+| Linux aarch64 | `littera-0.1.0-aarch64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer |
+| Windows 10/11 | `littera-0.1.0-x86_64-pc-windows-msvc.zip` | DirectX 12 or Vulkan |
 
-Each archive holds the binary, this repository's README and plan, and an example
-configuration. Unpack it and run `./littera` (or `littera.exe`).
+Unpack the archive and run `./littera` (or `littera.exe`). Inside you will also
+find the README, the roadmap and an example configuration file.
 
-Graphics go through wgpu: Vulkan on Linux, DX12 on Windows. Machines without a
-GPU can use Mesa's software Vulkan (lavapipe); it works, it is just slow.
+- **Linux**: needs glibc 2.39 or newer, which covers Ubuntu 24.04, Debian 13,
+  Fedora 40 and anything more recent. On an older distribution, build from
+  source (see below); it takes a few minutes.
+- **Windows**: it uses DirectX 12 (or Vulkan). It ran fine on an old GeForce
+  GT 730, so most computers from the last decade should be able to run it.
+- **No graphics card?** Mesa's software Vulkan (lavapipe) works; it is just
+  slow.
 
-## What it does
+## A first run
 
-**Daily driving**
+    ./littera                     # opens your shell
+    ./littera -- htop             # or a specific program
+    ./littera --hold -- make      # keep the window open when the command ends
 
-- Tabs: new, close, switch, click to select, close button, rename with F2,
-  reorder with Ctrl+Shift+Alt+Left/Right.
-- Scrollback view with search: Ctrl+Shift+F (`/`) forward, Ctrl+Shift+B (`?`)
-  backward, a live footer with the match counter, every match highlighted and
-  the focused one in the cursor color.
-- Copy and paste, optional copy-on-select, bracketed paste, and Shift always
-  bypasses mouse reporting so you can select text even when an app grabs the
-  mouse.
-- 24-bit and 256 colors, OSC 4/104 palette overrides, bold-as-bright, cursor
-  shapes, IME input, wide characters and grapheme clusters.
-- Font zoom (Ctrl+= / Ctrl+- / Ctrl+0), configuration hot reload, `import` of
-  other config files, and keybindings with per-mode filters
-  (`"Vi|~Search:Ctrl+Shift+F"`).
+Press `Ctrl+Shift+T` for a new tab, `Ctrl+Shift+F` to search the scrollback,
+`Ctrl+Shift+Space` for vi-style keyboard navigation, or `F11` for fullscreen.
+Every key can be changed in the configuration.
 
-**For power users**
+## What you get
 
-- Vi mode (Ctrl+Shift+Space): motions, `v` / `V` / Ctrl+v selection, `/` and `?`
-  search, `y` to copy, Enter to open the URL under the cursor.
-- Hints (Ctrl+Shift+O): labels over URLs, file paths, git hashes and IPv4
-  addresses, so they can be copied or opened without touching the mouse.
-- Box drawing, block elements, sextants and Powerline glyphs are drawn as
-  geometry: crisp borders, no gaps between cells, and Powerline prompts without
-  a Nerd Font.
-- Shell integration: OSC 133 prompt marks with Ctrl+Shift+Up/Down to jump,
-  OSC 7 (new tabs open in the current directory), OSC 8 hyperlinks (Ctrl+click),
-  OSC 9/777 notifications (footer, window attention, optional `bell.command`),
-  and an OSC 52 clipboard policy.
-- Modern protocol bits: kitty keyboard protocol (disambiguate, report events,
-  alternate keys, associated text), synchronized output (2026), SGR mouse
-  (1006 and 1016 pixel), mode 1007 alternate scroll, DECRQM, the title stack
-  (CSI 22/23 t), DEC special graphics charset and REP.
-- `--hold` keeps the window open after a command exits; `--screenshot` renders
-  offscreen to a PNG with no display (used by CI and for headless checks).
+**Tabs.** Open, close and switch tabs; click one to focus it, close it with its
+small x, rename it with F2 and move it around with `Ctrl+Shift+Alt+Left/Right`.
+
+**Searchable scrollback.** `Ctrl+Shift+F` opens a search bar at the bottom of
+the window. Every match is highlighted, the focused match stands out, and the
+bar shows where you are ("3 of 12"). `Enter` goes to the next match and `Esc`
+returns you to the prompt.
+
+**Copy and paste.** Select with the mouse, or from the keyboard. Double click
+picks a word, triple click a whole line, `Alt+drag` selects a block. Shift
+always lets you select text, even in programs that capture the mouse.
+
+**Keyboard first.** Vi mode (`Ctrl+Shift+Space`) lets you move with `h j k l`,
+select with `v`, copy with `y`, jump to a match with `/`, and open the link
+under the cursor with `Enter`. Hints (`Ctrl+Shift+O`) puts a small label over
+every URL, path, git hash or IP address on screen: type the label and it is
+copied or opened.
+
+**Sharp boxes, no special font needed.** Box-drawing characters, block symbols
+and Powerline separators are drawn by littera itself instead of borrowing them
+from the font. Tables, file managers and fancy prompts line up cleanly without
+gaps, even if you have never installed a Nerd Font.
+
+**Programs and the terminal, talking to each other.** Modern shells and tools
+can tell the terminal which folder they are in (new tabs open there), where
+each prompt starts (`Ctrl+Shift+Up/Down` jumps between prompts), show clickable
+links (`Ctrl+click` opens them), send a notification when a long task finishes,
+change the color palette, and copy to the clipboard. These are the OSC 7, 8,
+133, 9/777, 4/104 and 52 conventions, and littera speaks them.
+
+**Modern input.** The kitty keyboard protocol (used by neovim, helix, fzf and
+others), SGR mouse reporting, pixel-precise mouse events, and wheel scrolling
+that works inside full-screen programs like `less` or `man`.
+
+**Small comforts.** Font zoom (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`), configuration
+reloaded as soon as you save it, custom keybindings with per-mode rules,
+copy-on-select, a warning before closing a window with commands still running,
+a bell that can flash the screen or run your own notification command.
+
+**For scripts and headless machines.** `--screenshot out.png` renders a frame
+to a PNG without needing a display, and `--hold` keeps a window open after a
+command finishes.
 
 ## Configuration
 
-The config file is `$LITTERA_CONFIG`, `$XDG_CONFIG_HOME/littera/config.toml` or
+One TOML file, at `$LITTERA_CONFIG`, `$XDG_CONFIG_HOME/littera/config.toml` or
 `~/.config/littera/config.toml`. Start from
 `crates/littera-config/examples/config.toml`: fonts, colors, window, cursor,
-scrollback, shell, bell, mouse, selection, hints, OSC 52 policy and keys.
-Unknown keys are reported as warnings instead of failing the whole file.
+scrollback, shell, bell, mouse, selection, hints, clipboard policy and keys.
+If a key is misspelled you get a warning and the rest of the file still works.
 
 ## Build from source
 
     cargo build --release --bin littera
 
-Rust 1.99 or newer. On Linux, install `lld` and build with
+Rust 1.99 or newer. On Linux, install `lld` and use
 `bash scripts/build-release.sh` to get the trimmed 4 MB binary.
 
-## Numbers (release build)
+## The numbers
 
-- Binary: 4,051,016 bytes (3.75 MB with the X11-only feature set).
-- 200,000 lines through the pty and parser: 0.10 s.
-- Startup: 111 ms from launch to window on Windows; 0.16-0.27 s to first
-  headless frame with software Vulkan.
-- Memory: about 100 MB RSS on Linux with the software Vulkan driver (75 MB of
-  that is the driver itself); 152 MB working set on Windows with DX12.
-- 462 tests green in CI on Linux and Windows, plus a 25-case screen comparison
-  against tmux.
+- The program is 4 MB (3.75 MB with X11 only).
+- 200,000 lines of output go through the parser in 0.10 seconds.
+- A window appears 111 ms after launch on Windows; a headless frame takes
+  0.16-0.27 s with software Vulkan.
+- Memory: around 100 MB on Linux with software Vulkan (75 MB of that is the
+  driver itself) and 152 MB on Windows with DirectX 12. The graphics driver
+  does most of the heavy lifting here; this is not a 20 MB terminal.
+- 462 automated tests run on Linux and Windows for each change, plus a
+  side-by-side comparison of 25 screen cases against tmux.
 
 ## Known limits
 
-- No sixel or kitty graphics protocol yet, no bidirectional text, no full
-  grapheme-width mode 2027.
-- Ligatures are not shaped yet.
-- Wayland windows have no client-side decorations.
-- The Linux binary is non-PIE and has no unwind tables: no backtraces, panics
-  abort.
-- The Linux builds need glibc 2.39 or newer.
+- No image protocols yet (sixel, kitty graphics), no right-to-left text, and
+  grapheme widths (mode 2027) are not fully implemented.
+- Programming ligatures are not shaped yet.
+- On Wayland the window has no title bar drawn by the application.
+- The Linux binary is non-PIE and carries no unwind tables: crash reports have
+  no backtraces.
+- The prebuilt Linux binaries need glibc 2.39 or newer.
 
-## Credits
+## Thanks
 
-Built on the work of others: wgpu, winit, cosmic-text, vte, portable-pty,
-arboard, swash and unicode-width. MIT licensed.
+littera stands on the work of others: wgpu, winit, cosmic-text, vte,
+portable-pty, arboard, swash and unicode-width, among others.
+
+MIT licensed.

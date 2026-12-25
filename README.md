@@ -1,18 +1,36 @@
 # littera
 
-Terminal emulator written in Rust: multi-platform, low footprint, and only the
-features a power user actually uses.
+littera is a terminal emulator written in Rust. It draws with your graphics
+card, starts in a blink, and concentrates on the features people who live in a
+terminal actually use, instead of trying to include everything.
 
-Status: **0.1.0** — phases 0-2 complete: window, GPU renderer, pty, keyboard,
-selection, clipboard, tabs, scrollback with search, vi mode, hints, box-drawing
-geometry, config hot reload. See [docs/plan.md](docs/plan.md) for the backlog and
-[RELEASE_NOTES.md](RELEASE_NOTES.md) for the release summary.
+This is release **0.1.0**. The [releases page](../../releases) has prebuilt
+binaries for Linux (x86_64, aarch64) and Windows (x86_64): Linux needs glibc
+2.39 or newer, Windows needs DirectX 12 or Vulkan. See
+[RELEASE_NOTES.md](RELEASE_NOTES.md) for what is in the release and
+[docs/plan.md](docs/plan.md) for what comes next.
 
-## Download
+## Features
 
-Prebuilt binaries for Linux (x86_64, aarch64) and Windows (x86_64) are on the
-[releases page](../../releases). Linux needs glibc 2.39 or newer; Windows needs
-DX12 or Vulkan.
+- **Tabs** that you can click, rename (F2) and reorder.
+- **Searchable scrollback**: `Ctrl+Shift+F` opens a search bar with a match
+  counter, highlights every match and jumps between them with Enter.
+- **Vi mode** (`Ctrl+Shift+Space`): move with `h j k l`, select with `v`, copy
+  with `y`, search with `/`, open the link under the cursor with Enter.
+- **Hints** (`Ctrl+Shift+O`): a label appears over every URL, path, git hash or
+  IP address on screen; type it to copy or open it.
+- **Crisp box drawing**: box characters, blocks and Powerline separators are
+  drawn by the app, so tables and prompts line up without a special font.
+- **Programs and terminal talking**: current folder for new tabs (OSC 7),
+  clickable links (OSC 8), prompt marks to jump between commands (OSC 133),
+  notifications (OSC 9/777), clipboard policy (OSC 52), palette overrides
+  (OSC 4/104).
+- **Modern input**: kitty keyboard protocol, SGR mouse reporting, wheel
+  scrolling in full-screen programs, Shift always bypasses mouse capture.
+- **Comforts**: font zoom, configuration hot reload and `import`, keybindings
+  with per-mode filters, copy-on-select, confirm before closing a busy window,
+  bell command and visual flash.
+- **Scripts and headless boxes**: `--screenshot out.png`, `--hold`.
 
 ## Layout
 
@@ -127,16 +145,6 @@ have no client-side title bar unless the compositor draws one.
   window, CJK text, emoji, no console window. macOS is wired in code but not tested.
 - CI runs on GitHub Actions: tests on Linux and Windows, difftest against tmux,
   offscreen screenshot through lavapipe, and release archives for three targets.
-
-## Features
-
-Tabs, scrollback view with search (footer, match counter, highlighted matches),
-vi mode (motions, visual selection, search, open URL), keyboard hints for URLs,
-paths, hashes and IPs, box drawing and powerline drawn as geometry, config hot
-reload with `import`, keybindings with per-mode filters, OSC 52 clipboard
-policy, bell command and visual bell, OSC 4/104 palette, DECRQM, title stack,
-mode 1007, Shift bypassing mouse reporting, font zoom, copy on select, confirm
-on exit with running children, `--hold`.
 
 ## Core facts worth knowing
 

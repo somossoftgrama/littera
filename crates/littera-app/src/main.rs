@@ -8,6 +8,7 @@
 mod app;
 mod edit;
 mod gpu;
+mod icon;
 mod keys;
 mod screenshot;
 mod search;

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=littera
+GenericName=Terminal Emulator
+Comment=A small terminal emulator written in Rust
+Exec=littera
+Icon=littera
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupNotify=true

@@ -9,6 +9,8 @@ live in one all day, littera has a few extras you may enjoy: searchable
 scrollback, a keyboard mode like the one in vim, and shortcuts to open links or
 copy paths without reaching for the mouse.
 
+![littera terminal window](https://raw.githubusercontent.com/somossoftgrama/littera/main/docs/images/hero.png)
+
 ## Download
 
 | Platform | File | Requires |

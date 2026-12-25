@@ -4,6 +4,8 @@ littera is a terminal emulator written in Rust. It draws with your graphics
 card, starts in a blink, and concentrates on the features people who live in a
 terminal actually use, instead of trying to include everything.
 
+![littera terminal window](docs/images/hero.png)
+
 This is release **0.1.0**. The [releases page](../../releases) has prebuilt
 binaries for Linux (x86_64, aarch64) and Windows (x86_64): Linux needs glibc
 2.39 or newer, Windows needs DirectX 12 or Vulkan. See
@@ -31,6 +33,23 @@ binaries for Linux (x86_64, aarch64) and Windows (x86_64): Linux needs glibc
   with per-mode filters, copy-on-select, confirm before closing a busy window,
   bell command and visual flash.
 - **Scripts and headless boxes**: `--screenshot out.png`, `--hold`.
+
+## Screenshots
+
+![littera](docs/images/hero.png)
+
+Searchable scrollback with a live match counter (`Ctrl+Shift+F`):
+
+![search](docs/images/search.png)
+
+A Powerline prompt drawn as geometry, no Nerd Font needed:
+
+![powerline](docs/images/powerline.png)
+
+Regenerate them with `bash scripts/make-screenshots.sh` (offscreen, no display
+needed). The application icon lives in `assets/` (`icon.svg`, multi-size
+`icon.ico`, PNGs) and the window icon is drawn from the same geometry in
+`crates/littera-app/src/icon.rs`.
 
 ## Layout
 
@@ -104,7 +123,7 @@ differences where tmux departs from the standard:
 
 | Item | Value |
 |---|---|
-| `littera` binary | 4,051,016 bytes (4.05 MB, 3.86 MiB) |
+| `littera` binary | 4,053,032 bytes (4.05 MB, 3.86 MiB) |
 | `littera` binary, X11 only (`--no-default-features`) | 3,746,136 bytes (3.75 MB, 3.57 MiB) |
 | Release archive (tar.gz) | 2.28 MB |
 | `vt-dump` binary | 529 KB |

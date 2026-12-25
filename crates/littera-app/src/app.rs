@@ -1609,6 +1609,8 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
         };
+        // Window icon: same geometry as assets/icon.svg, drawn in code.
+        window.set_window_icon(crate::icon::window_icon());
         window.set_ime_allowed(true);
         let scale = window.scale_factor() as f32;
         let size = window.inner_size();

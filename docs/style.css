@@ -1501,3 +1501,45 @@ figure.showcase:hover img[data-tilt] {
   color: var(--muted);
   text-align: center;
 }
+
+/* --------------------------------------------------------------------------
+   frameless angled screenshots: the images already carry their perspective,
+   so a card around them only adds a box. Drop the box; the shadow follows the
+   tilted shape through drop-shadow.
+   -------------------------------------------------------------------------- */
+
+figure.showcase,
+figure.showcase:hover {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  padding: 0;
+}
+
+figure.showcase img[data-tilt] {
+  filter: drop-shadow(0 34px 60px rgba(0, 0, 0, .65)) drop-shadow(0 0 70px rgba(87, 215, 160, .16));
+}
+
+figure.showcase:hover img[data-tilt] {
+  filter: drop-shadow(0 38px 66px rgba(0, 0, 0, .7)) drop-shadow(0 0 92px rgba(87, 215, 160, .26)) saturate(1.04);
+}
+
+.shot {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.shot img {
+  border-radius: 0;
+  filter: drop-shadow(0 30px 55px rgba(0, 0, 0, .6)) drop-shadow(0 0 60px rgba(87, 215, 160, .12));
+}
+
+.shot:hover img {
+  filter: drop-shadow(0 34px 62px rgba(0, 0, 0, .65)) drop-shadow(0 0 80px rgba(87, 215, 160, .2));
+}

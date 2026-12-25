@@ -399,7 +399,7 @@
       {
         cls: 'dim',
         segs: [
-          { cls: 'accent', text: '  littera 0.1.2' },
+          { cls: 'accent', text: '  littera 0.2.0' },
           { cls: 'dim', text: '   gpu: wgpu (Vulkan/DX12)   binary 4.05 MB' }
         ]
       },
@@ -425,7 +425,7 @@
       {
         cls: 'ok',
         segs: [
-          { cls: 'ok', text: 'test result: ok. 483 passed; 0 failed; 0 ignored' }
+          { cls: 'ok', text: 'test result: ok. 488 passed; 0 failed; 0 ignored' }
         ]
       },
       {

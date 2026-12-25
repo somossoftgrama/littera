@@ -6,7 +6,7 @@ terminal actually use, instead of trying to include everything.
 
 ![littera terminal window](docs/images/hero.png)
 
-This is release **0.1.2**. The [releases page](../../releases) has prebuilt
+This is release **0.2.0**. The [releases page](../../releases) has prebuilt
 binaries for Linux (x86_64, aarch64) and Windows (x86_64): Linux needs glibc
 2.39 or newer, Windows needs DirectX 12 or OpenGL (GLES). See
 [RELEASE_NOTES.md](RELEASE_NOTES.md) for what is in the release.
@@ -20,12 +20,12 @@ verify it against `SHA256SUMS`, unpack it and run:
 
 ```sh
 # Linux (x86_64 or aarch64)
-tar -xzf littera-0.1.2-x86_64-unknown-linux-gnu.tar.gz
-cd littera-0.1.2-x86_64-unknown-linux-gnu
+tar -xzf littera-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+cd littera-0.2.0-x86_64-unknown-linux-gnu
 ./littera
 ```
 
-On Windows, unzip `littera-0.1.2-x86_64-pc-windows-msvc.zip` and run `littera.exe`.
+On Windows, unzip `littera-0.2.0-x86_64-pc-windows-msvc.zip` and run `littera.exe`.
 To add **Open in Littera** to the Windows Explorer right-click menu (current user, no admin required):
 
 ```powershell
@@ -146,7 +146,7 @@ always scrolls, even when the app captures the mouse).
 ## Verification
 
 ```sh
-cargo test --workspace              # 483 tests
+cargo test --workspace              # 488 tests
 ./scripts/difftest.sh               # 25 cases compared against tmux capture-pane
 ./scripts/screenshot.sh             # offscreen PNG via llvmpipe (no display)
 ./scripts/window-smoke.sh           # real window under xvfb-run
@@ -176,7 +176,7 @@ differences where tmux departs from the standard:
 | Startup to first screenshot frame | 0.16–0.27 s (0.07 s is adapter+device init on llvmpipe) |
 | Offscreen screenshot 900x520, 104x28 grid | 2912 cells, valid PNG, no display |
 | Window smoke under Xvfb (llvmpipe Vulkan) | 72 frames in 1.5 s, 3224 cells |
-| 483 tests | ~3 s once compiled |
+| 488 tests | ~3 s once compiled |
 | Cold release build of the workspace | ~4 min on 2 vCPU |
 
 Size history: 5.84 MB at the end of phase 1, 4.00 MB after the trim pass.

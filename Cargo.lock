@@ -850,7 +850,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "littera-app"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "crc32fast",
@@ -870,7 +870,7 @@ dependencies = [
 
 [[package]]
 name = "littera-config"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "littera-input",
  "littera-vt",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "littera-dump"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "littera-pty",
  "littera-vt",
@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "littera-hints"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "littera-select",
  "littera-vt",
@@ -896,21 +896,21 @@ dependencies = [
 
 [[package]]
 name = "littera-input"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "littera-vt",
 ]
 
 [[package]]
 name = "littera-pty"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "portable-pty",
 ]
 
 [[package]]
 name = "littera-render"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -923,14 +923,14 @@ dependencies = [
 
 [[package]]
 name = "littera-select"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "littera-vt",
 ]
 
 [[package]]
 name = "littera-vi"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "littera-input",
  "littera-select",
@@ -939,8 +939,10 @@ dependencies = [
 
 [[package]]
 name = "littera-vt"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "flate2",
+ "png",
  "unicode-width",
  "vte",
 ]

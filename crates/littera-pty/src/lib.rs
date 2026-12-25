@@ -231,7 +231,13 @@ impl Drop for Pty {
                 }
             }
             let _ = self.child.kill();
-            let _ = self.child.wait();
+            let reap_deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+            while std::time::Instant::now() < reap_deadline {
+                if matches!(self.child.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
         }
 
         #[cfg(not(unix))]

@@ -147,10 +147,9 @@ mod unix {
         let reader = pty.take_reader().unwrap();
         std::thread::sleep(Duration::from_millis(150));
         let cmd = format!("touch {}", marker.display());
-        // Write WITHOUT Enter, then drop the reader and Pty immediately.
+        // Write WITHOUT Enter, then drain echoed output and drop Pty immediately.
         pty.write_all(cmd.as_bytes()).unwrap();
-        std::thread::sleep(Duration::from_millis(100));
-        drop(reader);
+        let _ = read_for(reader, Duration::from_millis(200));
         drop(pty);
         std::thread::sleep(Duration::from_millis(150));
 

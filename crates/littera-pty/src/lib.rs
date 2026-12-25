@@ -240,11 +240,10 @@ impl Drop for Pty {
             let _ = self.child.wait();
         }
 
-        // Now that the child is dead and reaped, close the writer channel and
-        // join the writer thread so portable-pty's drop cannot affect a live shell.
+        // Now that the child is dead and reaped, close the writer channel.
+        // We do not block-join the writer thread: on macOS, writing EOT
+        // during UnixMasterWriter drop can block if another handle holds the master.
         drop(self.writer_tx.take());
-        if let Some(handle) = self.writer_thread.take() {
-            let _ = handle.join();
-        }
+        drop(self.writer_thread.take());
     }
 }

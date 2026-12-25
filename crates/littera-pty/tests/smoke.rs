@@ -144,12 +144,13 @@ mod unix {
         let _ = std::fs::remove_file(&marker);
 
         let mut pty = Pty::spawn(PtyConfig::new("sh").size(80, 24)).expect("spawn");
-        let _reader = pty.take_reader().unwrap();
+        let reader = pty.take_reader().unwrap();
         std::thread::sleep(Duration::from_millis(150));
         let cmd = format!("touch {}", marker.display());
-        // Write WITHOUT Enter, then drop the Pty immediately.
+        // Write WITHOUT Enter, then drop the reader and Pty immediately.
         pty.write_all(cmd.as_bytes()).unwrap();
         std::thread::sleep(Duration::from_millis(100));
+        drop(reader);
         drop(pty);
         std::thread::sleep(Duration::from_millis(150));
 

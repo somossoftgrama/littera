@@ -12,6 +12,8 @@ binaries for Linux (x86_64, aarch64) and Windows (x86_64): Linux needs glibc
 [RELEASE_NOTES.md](RELEASE_NOTES.md) for what is in the release and
 [docs/plan.md](docs/plan.md) for what comes next.
 
+Website: <https://somossoftgrama.github.io/littera/> (sources in `docs/`, deployed with GitHub Pages).
+
 ## Features
 
 - **Tabs** that you can click, rename (F2) and reorder.

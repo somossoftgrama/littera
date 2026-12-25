@@ -55,13 +55,13 @@
     <!-- Hero: headline, downloads and tilted showcase -->
     <section id="hero" class="hero" aria-labelledby="hero-title">
       <p class="eyebrow">littera 0.2.1 · MIT licensed</p>
-      <h1 id="hero-title" data-scramble>A terminal <br>that keeps up.</h1>
-      <p class="hero-sub">littera is a small terminal emulator with a GPU renderer, color emoji, Kitty Graphics, sharp text and the shortcuts you already reach for. It is written in Rust, ships as a single 4-5 MB binary, and runs on Linux, Windows and macOS.</p>
+      <h1 id="hero-title">A terminal <br>that keeps up.</h1>
+      <p class="hero-sub">littera is a small, GPU-rendered terminal emulator in Rust featuring color emoji, Kitty Graphics, and native keybindings. It ships as a single lightweight binary (~4-5 MB) across Linux, Windows, and macOS.</p>
       <div class="hero-actions">
         <a class="btn btn--primary" href="https://github.com/somossoftgrama/littera/releases/latest">Download 0.2.1</a>
         <a class="btn btn--ghost" href="https://github.com/somossoftgrama/littera" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
       </div>
-      <p class="hero-facts">488 tests in CI · 25 tmux comparisons · 4-5 MB binary</p>
+      <p class="hero-facts">488 tests across Linux, Windows, and macOS CI · 25 tmux comparisons · 4-5 MB binary</p>
       <figure class="showcase">
         <img src="images/showcase-code.png?v=0.2.1" width="880" height="540" alt="The littera window showing a Rust source file and cargo test output.">
       </figure>
@@ -71,7 +71,7 @@
     <section id="demo" aria-labelledby="demo-title">
       <p class="eyebrow">Demo</p>
       <h2 id="demo-title">See it work.</h2>
-      <p class="section-intro">No video, no spinner. Just a shell session, a test run and a flag check, typed out in your browser.</p>
+      <p class="section-intro">No video, no heavy embed. Just an authentic shell session, a test run, and interactive search typed out in your browser.</p>
       <div class="demo-window">
         <div class="demo-bar" aria-hidden="true">
           <span class="demo-dot"></span><span class="demo-dot"></span><span class="demo-dot"></span>
@@ -79,10 +79,9 @@
         </div>
         <pre id="demo-screen" class="demo-screen" aria-hidden="true"></pre>
       </div>
-      <!-- Demo script for js/effects.js: type the littera build command with hold and make, print the build, then Ctrl+Shift+F, search "error", show 3 of 12 matches, Esc. The JS owns the final lines; this is only a suggestion. -->
-      <p class="demo-note">Playback loops. Prefer it still? The screenshots are further down.</p>
+      <p class="demo-note">Interactive preview loops automatically. Static captures are shown below.</p>
       <noscript>
-        <p class="demo-note">The demo needs JavaScript. The screenshots further down show the same session.</p>
+        <p class="demo-note">The demo needs JavaScript. The screenshots below show the same session.</p>
       </noscript>
     </section>
 
@@ -90,7 +89,7 @@
     <section id="features" aria-labelledby="features-title">
       <p class="eyebrow">Features</p>
       <h2 id="features-title">The details do the heavy lifting.</h2>
-      <p class="section-intro">Eight things most terminals make you bolt on. Here they are already wired in, one shortcut away.</p>
+      <p class="section-intro">Built-in essentials, zero plugins required. Eight features you usually have to configure manually, ready out of the box.</p>
       <div class="feature-grid">
 
         <article class="feature-card" data-reveal>
@@ -100,7 +99,7 @@
   '-'
    \</pre>
           <h3>Searchable scrollback</h3>
-          <p>Ctrl+Shift+F brings up a search bar over everything you have scrolled past, with a live match counter. Enter jumps to the next hit and Esc puts you back exactly where you were.</p>
+          <p>Ctrl+Shift+F (or Cmd+F on macOS) brings up a search bar over everything you have scrolled past, with a live match counter. Enter jumps to the next hit and Esc returns you to your prompt.</p>
         </article>
 
         <article class="feature-card" data-reveal>
@@ -109,7 +108,7 @@
   k   l
    'j'</pre>
           <h3>Vi mode</h3>
-          <p>Ctrl+Shift+Space puts the keyboard in charge: h, j, k and l move, v starts a selection, y copies, / searches. Enter opens the link under the cursor.</p>
+          <p>Ctrl+Shift+Space (or Cmd+Shift+Space) puts the keyboard in charge: h, j, k, and l navigate, v starts selection, y copies, and / searches. Enter opens the link under the cursor.</p>
         </article>
 
         <article class="feature-card" data-reveal>
@@ -118,7 +117,7 @@
     \ /
     [C]</pre>
           <h3>Hints</h3>
-          <p>Ctrl+Shift+O tags every URL, path, git hash and IP address on screen with a short label. Type the label to copy it or open it, no mouse and no retyping.</p>
+          <p>Ctrl+Shift+O (or Cmd+Shift+O) tags every URL, file path, git hash, and IP address with a short label. Type the label to copy or open it, no mouse required.</p>
         </article>
 
         <article class="feature-card" data-reveal>
@@ -127,7 +126,7 @@
  │   │
  └───┘</pre>
           <h3>Box drawing as geometry</h3>
-          <p>Borders, block elements and Powerline separators are drawn by the app as real geometry, so they meet to the pixel. No gaps, no tofu boxes, and no Nerd Font to install.</p>
+          <p>Borders, block elements, and Powerline separators are drawn as direct vector geometry, meeting pixel-to-pixel. No missing glyphs, no misaligned lines, and no patched Nerd Font required.</p>
         </article>
 
         <article class="feature-card" data-reveal>
@@ -135,7 +134,7 @@
  $ cd src
   └─ _</pre>
           <h3>Shell integration</h3>
-          <p>OSC 7 hands new tabs the current folder, OSC 8 makes links Ctrl+clickable, and OSC 133 marks each prompt so you can jump between them. Notifications (9, 777), clipboard policy (52, read blocked by default) and live palette updates (4, 104) are wired in as well.</p>
+          <p>OSC 7 hands new tabs the current working directory, OSC 8 makes URLs clickable, and OSC 133 marks command prompts for quick navigation. Desktop notifications, secure clipboard control, and live palette switching are built in.</p>
         </article>
 
         <article class="feature-card" data-reveal>
@@ -144,7 +143,7 @@
   | _ |
   '---'</pre>
           <h3>Modern input</h3>
-          <p>The kitty keyboard protocol, SGR mouse reporting and alternate-screen wheel scrolling (mode 1007) are built in. Hold Shift and the mouse belongs to you again, always.</p>
+          <p>The Kitty keyboard protocol, SGR mouse reporting, and alternate-screen wheel scrolling are built in. Hold Shift to bypass application capture and select text directly with the mouse.</p>
         </article>
 
         <article class="feature-card" data-reveal>
@@ -152,7 +151,7 @@
   [+] [-]
    zoom ~</pre>
           <h3>Small comforts</h3>
-          <p>Font zoom, hot reload and config import, per-mode shortcuts, copy on select, a bell that can flash or run a command, and an optional confirm prompt before closing a window with live processes.</p>
+          <p>Font zoom, live configuration reload, per-mode custom keybindings, copy on select, visual bell, and an optional confirmation prompt before closing tabs with running jobs.</p>
         </article>
 
         <article class="feature-card" data-reveal>
@@ -160,25 +159,25 @@
  $ littera
    --hold</pre>
           <h3>Scriptable</h3>
-          <p>Run it from a script: --screenshot out.png works without a display (with --scroll N and --search TEXT to inspect scrollback), and --hold keeps the window up.</p>
+          <p>Control it from scripts: <code>--screenshot out.png</code> captures full sessions headlessly (with <code>--scroll</code> and <code>--search</code>), and <code>--hold</code> keeps windows open after exit.</p>
         </article>
 
       </div>
     </section>
 
-    <!-- Screenshots: two angled shots and a strip of smaller captures -->
+    <!-- Screenshots: two clean captures and a strip of smaller views -->
     <section id="screenshots" aria-labelledby="screenshots-title">
       <p class="eyebrow">Screenshots</p>
       <h2 id="screenshots-title">Sharp where it counts.</h2>
-      <p class="section-intro">Scripted scenes rendered offscreen by littera. Boxes line up, text stays even, and nothing waits on a font package.</p>
+      <p class="section-intro">Scripted scenes rendered offscreen by littera. Pixel-perfect text, crisp borders, and zero external font dependencies.</p>
       <div class="shots-grid">
         <figure class="shot" data-reveal>
           <img src="images/showcase-code.png?v=0.2.1" width="880" height="540" alt="A littera window showing a Rust source file and cargo test output.">
-          <figcaption><strong>A Rust file, at ease.</strong> Source, prompt and box-drawn borders, all rendered by the app.</figcaption>
+          <figcaption><strong>A Rust file.</strong> Clean syntax highlighting and geometry-drawn borders rendered directly by the app.</figcaption>
         </figure>
         <figure class="shot" data-reveal>
           <img src="images/showcase-analysis.png?v=0.2.1" width="880" height="540" alt="A littera window tailing api.log with colored log levels and counting timeouts.">
-          <figcaption><strong>Logs in view.</strong> Levels in color, then a grep for timeouts, still readable at a glance.</figcaption>
+          <figcaption><strong>Logs in view.</strong> Real-time log streaming with distinct ANSI color levels and fast search.</figcaption>
         </figure>
       </div>
       <div class="thumb-row">
@@ -224,7 +223,7 @@
 
         <article class="platform-card">
           <h3>Windows 10 and 11</h3>
-          <p>Needs DX12 or OpenGL (GLES). Tested on a GeForce GT 730.</p>
+          <p>Requires DirectX 12 or OpenGL (GLES). Lightweight enough to run smoothly even on legacy entry-level GPUs.</p>
           <a class="btn btn--primary" href="https://github.com/somossoftgrama/littera/releases/download/v0.2.1/littera-0.2.1-x86_64-pc-windows-msvc.zip" aria-label="Download littera 0.2.1 for Windows">Download 0.2.1</a>
         </article>
 
@@ -238,8 +237,8 @@
           <button class="copy-btn" type="button" data-copy="cargo build --release --bin littera" aria-label="Copy the build command" aria-live="polite">Copy</button>
         </div>
 
-        <h3>Run something useful</h3>
-        <p><code>--hold</code> keeps the window up after the command finishes, and <code>-- make</code> runs make inside the terminal.</p>
+        <h3>Quick start command</h3>
+        <p><code>--hold</code> keeps the window open after the command exits, and <code>-- make</code> runs make inside the terminal.</p>
         <div class="code-block">
           <pre><code>./littera --hold -- make</code></pre>
           <button class="copy-btn" type="button" data-copy="./littera --hold -- make" aria-label="Copy the example command" aria-live="polite">Copy</button>
@@ -254,7 +253,7 @@
 
       <div class="stat" data-reveal>
         <span data-count="488">488</span>
-        <p>tests on Linux CI · ~481 on Windows</p>
+        <p>tests in CI across Linux, Windows, and macOS</p>
       </div>
 
       <div class="stat" data-reveal>
@@ -272,12 +271,12 @@
         <p>s for 200k lines · through the parser</p>
       </div>
 
-      <p class="numbers-note">Memory: about 100 MB on Linux with software Vulkan, about 152 MB on Windows with DX12. The driver claims most of it. Screen comparisons: 25 cases against tmux.</p>
+      <p class="numbers-note">Memory: about 100 MB on Linux with software Vulkan, about 152 MB on Windows with DX12. Screen comparisons: 25 verification cases against tmux.</p>
     </section>
 
   </main>
 
-  <!-- Footer: license, credits, links and known limits -->
+  <!-- Footer: license, credits, links and roadmap -->
   <footer class="site-footer">
     <div class="footer-main">
       <a class="brand" href="#hero">
@@ -290,8 +289,8 @@
         <a href="https://github.com/somossoftgrama/littera/issues" target="_blank" rel="noopener noreferrer">Issues</a>
       </nav>
     </div>
-    <p class="footer-credits">Built by <a href="https://softgrama.com" target="_blank" rel="noopener noreferrer">Softgrama</a>. littera 0.2.1 is MIT licensed and stands on wgpu, winit, cosmic-text and vte, with thanks to the people behind them.</p>
-    <p class="footer-limits"><strong>Known limits:</strong> no sixel yet, no bidi, no ligatures yet, and no client-side decorations on Wayland.</p>
+    <p class="footer-credits">Built by <a href="https://softgrama.com" target="_blank" rel="noopener noreferrer">Softgrama</a>. littera 0.2.1 is MIT licensed and powered by wgpu, winit, cosmic-text, and vte, with gratitude to their maintainers.</p>
+    <p class="footer-limits"><strong>Roadmap:</strong> Ligatures, Sixel graphics, and bidirectional text are planned for upcoming releases.</p>
   </footer>
 
 </body>

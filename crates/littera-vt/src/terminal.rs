@@ -1,6 +1,6 @@
 //! The terminal state machine: parser handler, grid operations, responses.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use unicode_width::UnicodeWidthChar;
 use vte::{Params, Perform};
@@ -9,6 +9,10 @@ use crate::attrs::*;
 use crate::cell::Cell;
 use crate::color::Color;
 use crate::grid::{Grid, Row};
+use crate::kitty_gfx::{
+    ImagePlacement, KittyApcScanner, PendingKittyTransfer, ScanItem, TerminalImage,
+    decode_base64_payload, decode_image, parse_kitty_apc, store_image,
+};
 use crate::modes::{Modes, MouseMode};
 
 pub const DEFAULT_HISTORY: usize = 10_000;
@@ -140,6 +144,13 @@ pub struct Terminal {
     display_offset: usize,
     title_stack: Vec<String>,
     last_print: Option<(char, usize)>,
+    /// Kitty Graphics Protocol stored images keyed by image ID.
+    pub images: BTreeMap<u32, TerminalImage>,
+    /// Kitty Graphics Protocol placements in primary-buffer absolute coordinates.
+    pub placements: Vec<ImagePlacement>,
+    next_image_id: u32,
+    kitty_apc: KittyApcScanner,
+    kitty_pending: Option<PendingKittyTransfer>,
 }
 
 impl Terminal {
@@ -179,6 +190,11 @@ impl Terminal {
             display_offset: 0,
             title_stack: Vec::new(),
             last_print: None,
+            images: BTreeMap::new(),
+            placements: Vec::new(),
+            next_image_id: 1,
+            kitty_apc: KittyApcScanner::default(),
+            kitty_pending: None,
         };
         t.reset_tabs();
         t
@@ -282,6 +298,14 @@ impl Terminal {
             }
             None => false,
         });
+        self.placements
+            .retain_mut(|p| match p.abs_line.checked_sub(dropped) {
+                Some(line) => {
+                    p.abs_line = line;
+                    true
+                }
+                None => false,
+            });
     }
 
     pub fn is_alt(&self) -> bool {
@@ -354,9 +378,185 @@ impl Terminal {
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
-        let mut parser = std::mem::replace(&mut self.parser, vte::Parser::new());
-        parser.advance(self, bytes);
-        self.parser = parser;
+        if !self.kitty_apc.is_active() && !bytes.contains(&0x1b) {
+            let mut parser = std::mem::replace(&mut self.parser, vte::Parser::new());
+            parser.advance(self, bytes);
+            self.parser = parser;
+            return;
+        }
+        let items = self.kitty_apc.scan(bytes);
+        for item in items {
+            match item {
+                ScanItem::Vt(chunk) => {
+                    let mut parser = std::mem::replace(&mut self.parser, vte::Parser::new());
+                    parser.advance(self, &chunk);
+                    self.parser = parser;
+                }
+                ScanItem::KittyGfx(payload) => {
+                    self.handle_kitty_gfx(&payload);
+                }
+            }
+        }
+    }
+
+    fn kitty_reply(&mut self, id: u32, quiet: u8, result: Result<(), &str>) {
+        match result {
+            Ok(()) if quiet == 0 => {
+                let s = format!("\x1b_Gi={id};OK\x1b\\");
+                self.respond(s.as_bytes());
+            }
+            Err(err) if quiet < 2 => {
+                let s = if id > 0 {
+                    format!("\x1b_Gi={id};{err}\x1b\\")
+                } else {
+                    format!("\x1b_G;{err}\x1b\\")
+                };
+                self.respond(s.as_bytes());
+            }
+            _ => {}
+        }
+    }
+
+    fn place_kitty_image(&mut self, image_id: u32, cols: usize, rows: usize, no_cursor_move: bool) {
+        let abs_line = if self.alt {
+            self.cursor.row
+        } else {
+            self.history_len().saturating_add(self.cursor.row)
+        };
+        let col = self.cursor.col;
+        self.placements.push(ImagePlacement {
+            image_id,
+            abs_line,
+            col,
+            cols,
+            rows,
+        });
+        if !no_cursor_move && rows > 0 {
+            for _ in 0..rows {
+                self.index();
+            }
+            self.cursor.col = 0;
+        }
+    }
+
+    fn handle_kitty_gfx(&mut self, data: &[u8]) {
+        let (p, payload_b64) = parse_kitty_apc(data);
+
+        // Continuation chunk of an in-flight multi-chunk transfer (`m=1`).
+        if let Some(mut pending) = self.kitty_pending.take() {
+            let chunk = decode_base64_payload(payload_b64);
+            if pending.raw_payload.len() + chunk.len() <= crate::kitty_gfx::MAX_APC_BYTES {
+                pending.raw_payload.extend_from_slice(&chunk);
+            }
+            if p.more {
+                self.kitty_pending = Some(pending);
+                return;
+            }
+            self.finish_kitty_transfer(pending);
+            return;
+        }
+
+        match p.action {
+            b'd' => match p.delete {
+                b'a' | b'A' => {
+                    self.placements.clear();
+                    if p.delete == b'A' {
+                        self.images.clear();
+                    }
+                }
+                b'i' | b'I' if p.id > 0 => {
+                    self.placements.retain(|pl| pl.image_id != p.id);
+                    if p.delete == b'I' {
+                        self.images.remove(&p.id);
+                    }
+                }
+                b'c' | b'C' => {
+                    let abs_line = if self.alt {
+                        self.cursor.row
+                    } else {
+                        self.history_len().saturating_add(self.cursor.row)
+                    };
+                    let cur_col = self.cursor.col;
+                    self.placements.retain(|pl| {
+                        let r_end = pl.abs_line.saturating_add(pl.rows.max(1));
+                        let c_end = pl.col.saturating_add(pl.cols.max(1));
+                        !(abs_line >= pl.abs_line
+                            && abs_line < r_end
+                            && cur_col >= pl.col
+                            && cur_col < c_end)
+                    });
+                }
+                _ => {}
+            },
+            b'p' => {
+                if p.id > 0 && self.images.contains_key(&p.id) {
+                    self.place_kitty_image(p.id, p.cols, p.rows, p.no_cursor_move);
+                    self.kitty_reply(p.id, p.quiet, Ok(()));
+                } else {
+                    self.kitty_reply(p.id, p.quiet, Err("ENOENT:image not found"));
+                }
+            }
+            b't' | b'T' => {
+                if p.transmission != b'd' {
+                    self.kitty_reply(
+                        p.id,
+                        p.quiet,
+                        Err("ENOTSUP:only direct transmission supported"),
+                    );
+                    return;
+                }
+                let id = if p.id > 0 {
+                    if p.id >= self.next_image_id {
+                        self.next_image_id = p.id.saturating_add(1);
+                    }
+                    p.id
+                } else {
+                    let assigned = self.next_image_id.max(1);
+                    self.next_image_id = assigned.saturating_add(1);
+                    assigned
+                };
+                let transfer = PendingKittyTransfer {
+                    action: p.action,
+                    format: p.format,
+                    compression: p.compression,
+                    width: p.width,
+                    height: p.height,
+                    cols: p.cols,
+                    rows: p.rows,
+                    id,
+                    quiet: p.quiet,
+                    no_cursor_move: p.no_cursor_move,
+                    raw_payload: decode_base64_payload(payload_b64),
+                };
+                if p.more {
+                    self.kitty_pending = Some(transfer);
+                } else {
+                    self.finish_kitty_transfer(transfer);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn finish_kitty_transfer(&mut self, t: PendingKittyTransfer) {
+        match decode_image(&t.raw_payload, t.format, t.compression, t.width, t.height) {
+            Ok((width, height, rgba)) => {
+                let img = TerminalImage {
+                    id: t.id,
+                    width,
+                    height,
+                    rgba,
+                };
+                store_image(&mut self.images, &mut self.placements, img);
+                if t.action == b'T' {
+                    self.place_kitty_image(t.id, t.cols, t.rows, t.no_cursor_move);
+                }
+                self.kitty_reply(t.id, t.quiet, Ok(()));
+            }
+            Err(err) => {
+                self.kitty_reply(t.id, t.quiet, Err(err));
+            }
+        }
     }
 
     /// Feed bytes stopping after a completed synchronized update (mode 2026).
@@ -731,6 +931,7 @@ impl Terminal {
                 for rr in 0..rows {
                     self.grid_mut().erase_cells(rr, 0, cols, blank);
                 }
+                self.placements.clear();
             }
             3 => {
                 let cleared = self.primary.history.len();
@@ -842,6 +1043,9 @@ impl Terminal {
         self.reset_tabs();
         self.display_offset = 0;
         self.last_print = None;
+        self.images.clear();
+        self.placements.clear();
+        self.kitty_pending = None;
         // Prompt marks are kept: hard reset clears the visible grids but keeps
         // the primary scrollback space and its absolute coordinates intact.
     }

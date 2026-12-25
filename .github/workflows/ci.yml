@@ -159,8 +159,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Ubuntu 24.04 (glibc 2.39) instead of ubuntu-latest (glibc 2.43):
+          # the binary must run on every current LTS, not only the newest distro.
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
           - target: x86_64-pc-windows-msvc

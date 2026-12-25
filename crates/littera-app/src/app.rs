@@ -249,6 +249,7 @@ impl App {
             base
         };
         if let Some(ws) = &mut self.window {
+            apply_windows_dwm(&ws.window, &self.config.window.backdrop);
             ws.renderer.set_config(&rc);
             ws.renderer
                 .resize(ws.config.width, ws.config.height, ws.scale);
@@ -1381,10 +1382,13 @@ impl App {
             } else {
                 config.window.title.clone()
             }
-        } else if tab_count > 1 {
-            format!("{} ({}/{})", tab.title, active_index + 1, tab_count)
         } else {
-            tab.title.clone()
+            let base = crate::tabs::format_window_title(&tab.title);
+            if tab_count > 1 {
+                format!("{} ({}/{})", base, active_index + 1, tab_count)
+            } else {
+                base
+            }
         };
         if want != *title {
             *title = want.clone();
@@ -1917,6 +1921,64 @@ fn paste_needs_confirm(text: &str) -> bool {
     text.contains('\n') || text.contains('\r')
 }
 
+/// Apply Windows 11 DWM immersive dark titlebar and optional Mica/Acrylic
+/// system backdrop via `DwmSetWindowAttribute`. Silently ignored on older
+/// Windows versions and a no-op on non-Windows platforms.
+#[cfg(windows)]
+fn apply_windows_dwm(window: &Window, backdrop: &str) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+    const DWMSBT_NONE: u32 = 1;
+    const DWMSBT_MAINWINDOW: u32 = 2; // Mica
+    const DWMSBT_TRANSIENTWINDOW: u32 = 3; // Acrylic
+    const DWMSBT_TABBEDWINDOW: u32 = 4; // Tabbed Mica
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const std::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = win32.hwnd.get();
+
+    let dark: u32 = 1;
+    let backdrop_val: u32 = match backdrop {
+        "mica" => DWMSBT_MAINWINDOW,
+        "acrylic" => DWMSBT_TRANSIENTWINDOW,
+        "tabbed" => DWMSBT_TABBEDWINDOW,
+        _ => DWMSBT_NONE,
+    };
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&dark as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&backdrop_val as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn apply_windows_dwm(_window: &Window, _backdrop: &str) {}
+
 /// Open a URL or path with the platform launcher without waiting for it.
 #[cfg(windows)]
 fn open_with_system(target: &str) {
@@ -2030,6 +2092,7 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
         };
+        apply_windows_dwm(&window, &self.config.window.backdrop);
         // Window icon: same geometry as assets/icon.svg, drawn in code.
         window.set_window_icon(crate::icon::window_icon());
         window.set_ime_allowed(true);
@@ -2264,8 +2327,8 @@ impl ApplicationHandler<UserEvent> for App {
                         eof_pos = Some(pos);
                     }
                     if pos == self.tabs.active {
-                        let t = tab.title.clone();
-                        if t != self.title && !t.is_empty() {
+                        let t = crate::tabs::format_window_title(&tab.title);
+                        if t != self.title && !tab.title.is_empty() {
                             title_changed = true;
                             self.title = t;
                             if let Some(ws) = &self.window {

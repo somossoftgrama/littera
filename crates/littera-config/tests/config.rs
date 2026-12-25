@@ -430,12 +430,27 @@ fn example_config_is_valid_and_complete() {
     let (cfg, warnings) = Config::parse(text).unwrap();
     assert!(warnings.is_empty(), "example config warnings: {warnings:?}");
     assert_eq!(cfg.font.size, 14.0);
-    assert_eq!(cfg.font.family.len(), 3);
+    assert_eq!(cfg.font.family.len(), 5);
+    assert_eq!(cfg.font.family[0], "Cascadia Mono");
+    assert_eq!(cfg.font.family[1], "Cascadia Code");
     assert_eq!(cfg.theme.palette.len(), 16);
     assert_eq!(cfg.window.title, "littera");
+    assert_eq!(cfg.window.backdrop, "none");
     assert_eq!(cfg.cursor.style, "block");
     assert_eq!(cfg.scrollback, 10_000);
-    assert_eq!(cfg.shell.as_deref(), Some("/bin/sh"));
+    assert_eq!(cfg.shell, None);
     assert_eq!(cfg.term, "xterm-256color");
     assert_eq!(cfg.keybindings.len(), 2);
+}
+
+#[test]
+fn window_backdrop_validates_known_values() {
+    for val in ["none", "mica", "acrylic", "tabbed"] {
+        let (cfg, warnings) = Config::parse(&format!("[window]\nbackdrop = \"{val}\"\n")).unwrap();
+        assert!(warnings.is_empty(), "warnings for {val}: {warnings:?}");
+        assert_eq!(cfg.window.backdrop, val);
+    }
+    let (cfg, warnings) = Config::parse("[window]\nbackdrop = \"glass\"\n").unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(cfg.window.backdrop, "none");
 }

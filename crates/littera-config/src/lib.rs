@@ -33,8 +33,12 @@ pub struct FontConfig {
 
 impl Default for FontConfig {
     fn default() -> Self {
+        #[cfg(windows)]
+        let family = vec!["Cascadia Mono".into(), "Cascadia Code".into()];
+        #[cfg(not(windows))]
+        let family = Vec::new();
         FontConfig {
-            family: Vec::new(),
+            family,
             size: 14.0,
             line_height: 1.25,
             ligatures: false,
@@ -77,6 +81,8 @@ pub struct WindowConfig {
     pub padding_y: f32,
     pub title: String,
     pub opacity: f32,
+    /// Windows 11 DWM backdrop: "none" | "mica" | "acrylic" | "tabbed".
+    pub backdrop: String,
 }
 
 impl Default for WindowConfig {
@@ -86,6 +92,7 @@ impl Default for WindowConfig {
             padding_y: 8.0,
             title: String::new(),
             opacity: 1.0,
+            backdrop: "none".into(),
         }
     }
 }
@@ -297,7 +304,7 @@ const FONT_KEYS: &[&str] = &[
     "bold_bright",
 ];
 const COLORS_KEYS: &[&str] = &["foreground", "background", "cursor", "selection", "palette"];
-const WINDOW_KEYS: &[&str] = &["padding_x", "padding_y", "title", "opacity"];
+const WINDOW_KEYS: &[&str] = &["padding_x", "padding_y", "title", "opacity", "backdrop"];
 const CURSOR_KEYS: &[&str] = &["style", "blink"];
 const COLOR_KEYS: &[&str] = &["foreground", "background", "cursor", "selection"];
 const BELL_KEYS: &[&str] = &["command", "duration_ms", "color"];
@@ -726,6 +733,17 @@ impl Config {
             clamp_non_negative(window, "window.padding_y", "padding_y", warnings)?;
             expect_type(window, "title", "window.title", "a string", |v| v.is_str())?;
             clamp_float(window, "window.opacity", "opacity", 0.1, 1.0, 1.0, warnings)?;
+            if let Some(v) = window.get("backdrop") {
+                let Some(s) = v.as_str() else {
+                    return Err(ConfigError::new("window.backdrop: expected a string"));
+                };
+                if !matches!(s, "none" | "mica" | "acrylic" | "tabbed") {
+                    warnings.push(format!(
+                        "window.backdrop: unknown value \"{s}\", using \"none\""
+                    ));
+                    window.insert("backdrop".into(), toml::Value::String("none".into()));
+                }
+            }
         }
 
         if let Some(cursor) = section_mut(&mut table, "cursor")? {

@@ -1,66 +1,59 @@
-# Archivo de ejemplo de la configuración de littera.
+# Example configuration file for littera.
 #
-# Todas las claves son opcionales: si faltan, se usan los valores por defecto.
-# Las claves desconocidas no impiden el arranque; se ignoran y se registra un
-# aviso. Los colores se escriben como "#rrggbb" o en forma corta "#rgb".
+# Every key is optional: omitted keys fall back to defaults.
+# Unknown keys emit a warning without blocking startup.
+# Colors use "#rrggbb" or short "#rgb" hex syntax.
+#
+# Default paths:
+#   Linux/macOS: $LITTERA_CONFIG, $XDG_CONFIG_HOME/littera/config.toml, or ~/.config/littera/config.toml
+#   Windows:     $LITTERA_CONFIG or %APPDATA%\littera\config.toml
 
-# Claves de la raíz del archivo (van antes de cualquier sección).
+# Top-level keys (must appear before any [section] header).
 
-# Líneas de historial por terminal. Rango válido: 0 a 1000000.
+# Scrollback history lines per tab. Valid range: 0 to 1000000.
 scrollback = 10000
-# Comando del shell. Si se omite, se usa el shell por defecto de la plataforma.
-shell = "/bin/sh"
-# Valor de la variable TERM que se anuncia al proceso hijo.
+# Shell command. Leave commented out to autodetect the platform default
+# ($SHELL on Unix, PowerShell / cmd.exe on Windows).
+# shell = "/bin/bash"
+# shell = "pwsh.exe"
+# TERM environment variable advertised to child processes.
 term = "xterm-256color"
-# Política de OSC 52, la secuencia que escribe o lee el portapapeles:
-# "only_copy" permite copiar y bloquea pegar, "disabled" ignora la secuencia y
-# "copy_paste" permite ambas operaciones. Un valor distinto genera un aviso y se
-# usa "only_copy".
+# OSC 52 clipboard policy: "only_copy" (default, read blocked), "disabled", or "copy_paste".
 osc52 = "only_copy"
-# Pide confirmación antes de cerrar una ventana con procesos en marcha.
+# Ask for confirmation before closing a window with running processes.
 confirm_exit = false
-# Redimensiona la ventana en pasos de una celda completa.
+# Snap window resizes to whole cell increments.
 resize_increments = true
-# Activa el modo vi para moverse por el historial y la pantalla.
+# Enable vi keyboard navigation mode (Ctrl+Shift+Space).
 vi = true
-# Archivos de configuración adicionales que se cargan antes de este archivo,
-# en orden; los siguientes sobrescriben a los anteriores y este archivo se
-# aplica al final. Las rutas relativas se resuelven desde el directorio del
-# archivo que importa y "~/" se expande al directorio personal. Un archivo
-# inexistente genera un aviso. Ejemplos:
-# import = ["~/comun.toml", "perfil-local.toml"]
+# Additional config files loaded before this one (later entries win).
+# import = ["~/common.toml", "local-profile.toml"]
 
 [font]
-# Familias de respaldo en orden de preferencia. Una lista vacía usa la fuente
-# monoespaciada del sistema.
-family = ["JetBrains Mono", "DejaVu Sans Mono", "monospace"]
-# Tamaño de la fuente en píxeles lógicos. Rango válido: 4 a 64.
+# Font fallback list in preference order. An empty list uses the system
+# monospace font (Cascadia Mono / Cascadia Code on Windows).
+family = ["Cascadia Mono", "Cascadia Code", "JetBrains Mono", "DejaVu Sans Mono", "monospace"]
+# Font size in logical pixels. Valid range: 4 to 64.
 size = 14.0
-# Multiplicador sobre la altura natural de la línea. Rango válido: 1.0 a 3.0.
+# Line height multiplier. Valid range: 1.0 to 3.0.
 line_height = 1.25
-# Activa las ligaduras tipográficas si la fuente las ofrece.
+# Enable font ligatures when supported.
 ligatures = false
-# Separación extra alrededor de cada celda, en píxeles lógicos. Rango válido:
-# -50 a 50. Los valores fuera de rango se ajustan con un aviso.
+# Extra cell spacing in logical pixels (-50 to 50).
 offset_x = 0.0
 offset_y = 0.0
-# Desplazamiento del glifo dentro de su celda, en píxeles lógicos. Rango
-# válido: -50 a 50.
+# Glyph nudge inside each cell in logical pixels (-50 to 50).
 glyph_offset_x = 0.0
 glyph_offset_y = 0.0
-# Dibuja la negrita con el color brillante de la paleta.
+# Render bold text using the bright ANSI palette colors.
 bold_bright = false
 
 [colors]
-# Color del texto y del fondo de la terminal.
 foreground = "#d8d8d8"
 background = "#141416"
-# Color del cursor.
 cursor = "#ffffff"
-# Color de fondo de la selección de texto.
 selection = "#3a4a6a"
-# Paleta opcional de exactamente 16 colores: los 8 colores normales y luego
-# los 8 brillantes. Si la lista no tiene 16 entradas, se ignora con un aviso.
+# Optional 16-color ANSI palette (8 normal + 8 bright).
 palette = [
   "#000000", "#cd0000", "#00cd00", "#cdcd00",
   "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5",
@@ -69,56 +62,43 @@ palette = [
 ]
 
 [window]
-# Margen interior de la ventana en píxeles lógicos. Los valores negativos se
-# ajustan a cero con un aviso.
 padding_x = 8.0
 padding_y = 8.0
-# Título inicial de la ventana. La terminal lo reemplaza cuando el programa
-# hijo cambia el título.
 title = "littera"
-# Opacidad del fondo. Rango válido: 0.1 a 1.0.
+# Background opacity (0.1 to 1.0).
 opacity = 1.0
+# Windows 11 DWM backdrop effect: "none", "mica", "acrylic", or "tabbed".
+backdrop = "none"
 
 [cursor]
-# Forma del cursor: "block", "bar" o "underline".
+# Cursor shape: "block", "bar", or "underline".
 style = "block"
-# Hace parpadear el cursor.
 blink = false
 
 [bell]
-# Comando que se ejecuta cuando suena la campana. Si se omite, no se ejecuta
-# ningún programa.
-# command = "notify-send littera campana"
-# Duración del destello visual en milisegundos. Rango válido: 0 a 5000. El
-# valor 0 desactiva el destello.
+# Command executed on BEL / OSC 9/777 notifications (rate-limited).
+# command = "notify-send littera bell"
+# Visual bell flash duration in milliseconds (0 disables flash, max 5000).
 duration_ms = 0
-# Color del destello visual. Debe ser un color hexadecimal "#rrggbb" o "#rgb".
 color = "#ffffff"
 
 [mouse]
-# Oculta el puntero mientras se escribe y lo muestra al mover el mouse.
 hide_when_typing = false
-# Líneas que se desplazan por cada muesca de la rueda. Rango válido: 1 a 20.
+# Scrollback lines per wheel notch (1 to 20).
 scroll_multiplier = 3
 
 [selection]
-# Copia la selección al portapapeles apenas se termina de marcar.
 save_to_clipboard = false
-# Caracteres que separan palabras al hacer doble clic.
+# Word separators for double-click selection.
 semantic_escape_chars = ",|`\\\"' ()[]{}<>\\t"
 
 [hints]
-# Muestra etiquetas de teclado sobre URLs, rutas y hashes.
 enabled = true
-# Letras que se usan para las etiquetas. No puede estar vacía ni repetir
-# caracteres; si lo está, se usa el valor por defecto con un aviso.
+# Unique characters used to generate uniform-length hint labels.
 alphabet = "jfkdlsahgurieowpq"
 
 [keys]
-# Pares de acción = "combinación de teclas". Las acciones se interpretan en la
-# capa de la aplicación; aquí quedan cargadas como una lista de pares.
-# Los modos se anteponen al comienzo, separados por "|" y ":" antes de la
-# combinación: "Vi|~Search:Ctrl+Shift+F". Los modos disponibles son Vi, Search
-# y Hints, y el prefijo "~" niega el modo.
+# Override any action as `action = "Chord"`. Modes go before `:` separated by `|`
+# (available: Vi, Search, Hints; prefix `~` negates a mode).
 new_tab = "Ctrl+Shift+T"
 close_tab = "Ctrl+Shift+W"

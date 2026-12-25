@@ -25,12 +25,72 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
+/// Shorten raw Windows executable paths emitted in OSC 0/2 (for example
+/// `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`) into a clean
+/// label (`PowerShell`, `Command Prompt`, `ssh`, `python`, ...).
+pub fn format_osc_title(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    // Preserve optional elevation prefixes emitted by Windows consoles.
+    let (prefix, rest) = if let Some(r) = trimmed.strip_prefix("Administrator: ") {
+        ("Administrator: ", r.trim())
+    } else if let Some(r) = trimmed.strip_prefix("Administrador: ") {
+        ("Administrador: ", r.trim())
+    } else {
+        ("", trimmed)
+    };
+
+    // Detect Windows absolute executable paths like `C:\...\foo.exe` or `C:/.../foo.exe`.
+    let bytes = rest.as_bytes();
+    let is_win_drive_path = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+    if is_win_drive_path {
+        let base = rest.rsplit(['\\', '/']).next().unwrap_or(rest);
+        let stem = base
+            .strip_suffix(".exe")
+            .or_else(|| base.strip_suffix(".EXE"))
+            .unwrap_or(base);
+        if !stem.is_empty() {
+            let friendly = match stem.to_ascii_lowercase().as_str() {
+                "powershell" | "pwsh" => "PowerShell",
+                "cmd" => "Command Prompt",
+                "wsl" => "WSL",
+                "bash" => "Bash",
+                _ => stem,
+            };
+            return format!("{prefix}{friendly}");
+        }
+    }
+
+    trimmed.to_string()
+}
+
+/// Format an active tab title for the OS window title bar (`Littera: <title>`).
+pub fn format_window_title(tab_title: &str) -> String {
+    let t = tab_title.trim();
+    if t.is_empty() {
+        "Littera".to_string()
+    } else if t.len() >= 7 && t[..7].eq_ignore_ascii_case("littera") {
+        t.to_string()
+    } else {
+        format!("Littera: {t}")
+    }
+}
+
 /// Title update from an OSC 0/2 string, unless the tab has a manual title.
 pub fn osc_title_update(current: &str, manual: bool, osc: &str) -> Option<String> {
-    if manual || osc.is_empty() || current == osc {
+    if manual || osc.is_empty() {
+        return None;
+    }
+    let formatted = format_osc_title(osc);
+    if formatted.is_empty() || current == formatted {
         None
     } else {
-        Some(osc.to_string())
+        Some(formatted)
     }
 }
 
@@ -411,6 +471,29 @@ mod tests {
         assert_eq!(osc_title_update("vim", false, "vim"), None);
         assert_eq!(osc_title_update("vim", false, ""), None);
         assert_eq!(osc_title_update("mine", true, "vim"), None);
+    }
+
+    #[test]
+    fn windows_exe_osc_titles_are_shortened() {
+        assert_eq!(
+            format_osc_title(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+            "PowerShell"
+        );
+        assert_eq!(
+            format_osc_title(r"C:\Program Files\PowerShell\7\pwsh.exe"),
+            "PowerShell"
+        );
+        assert_eq!(
+            format_osc_title(r"Administrator: C:\Windows\system32\cmd.exe"),
+            "Administrator: Command Prompt"
+        );
+        assert_eq!(
+            format_osc_title(r"C:\Program Files\Git\usr\bin\ssh.exe"),
+            "ssh"
+        );
+        assert_eq!(format_osc_title("~/projects/littera"), "~/projects/littera");
+        assert_eq!(format_window_title("PowerShell"), "Littera: PowerShell");
+        assert_eq!(format_window_title("littera"), "littera");
     }
 
     #[test]

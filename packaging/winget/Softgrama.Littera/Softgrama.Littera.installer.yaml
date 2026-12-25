@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: Softgrama.Littera
+PackageVersion: 0.1.1
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: littera-0.1.1-x86_64-pc-windows-msvc\littera.exe
+    PortableCommandAlias: littera
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/somossoftgrama/littera/releases/download/v0.1.1/littera-0.1.1-x86_64-pc-windows-msvc.zip
+    InstallerSha256: D4D54278CABCD854778671C2AEE657E7E68EE10627FE61003566E2FC18336ACB
+ManifestType: installer
+ManifestVersion: 1.6.0

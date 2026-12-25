@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: Softgrama.Littera
+PackageVersion: 0.1.1
+PackageLocale: en-US
+Publisher: Softgrama
+PublisherUrl: https://softgrama.com
+PublisherSupportUrl: https://github.com/somossoftgrama/littera/issues
+PackageName: littera
+PackageUrl: https://littera.softgrama.com
+License: MIT
+LicenseUrl: https://github.com/somossoftgrama/littera/blob/main/LICENSE
+ShortDescription: A small, GPU-rendered terminal emulator written in Rust.
+Description: >-
+  littera is a fast, keyboard-first terminal emulator written in Rust with a wgpu
+  renderer, searchable scrollback, vi mode, hints, geometric box drawing, and
+  modern shell integration (OSC 7, 8, 52, 133).
+Tags:
+  - terminal
+  - terminal-emulator
+  - rust
+  - wgpu
+  - cli
+ReleaseNotesUrl: https://github.com/somossoftgrama/littera/releases/tag/v0.1.1
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

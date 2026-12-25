@@ -26,6 +26,31 @@ cd littera-0.1.1-x86_64-unknown-linux-gnu
 ```
 
 On Windows, unzip `littera-0.1.1-x86_64-pc-windows-msvc.zip` and run `littera.exe`.
+To add **Open in Littera** to the Windows Explorer right-click menu (current user, no admin required):
+
+```powershell
+.\littera.exe --register-context-menu
+```
+
+Remove it anytime with `.\littera.exe --unregister-context-menu`. A WinGet manifest
+for `Softgrama.Littera` is included under `packaging/winget/Softgrama.Littera/`.
+
+### Shell integration (OSC 7 & OSC 133)
+
+Ready-to-source snippets for working-directory tracking and prompt jump marks live
+in `contrib/shell-integration/`:
+- PowerShell (`$PROFILE`): `. "C:\path\to\contrib\shell-integration\littera.ps1"`
+- Bash (`~/.bashrc`): `source /path/to/contrib/shell-integration/littera.bash`
+- Zsh (`~/.zshrc`): `source /path/to/contrib/shell-integration/littera.zsh`
+
+### Windows 11 visual backdrop
+
+Enable native Mica or Acrylic in `%APPDATA%\littera\config.toml`:
+
+```toml
+[window]
+backdrop = "mica" # "none" | "mica" | "acrylic" | "tabbed"
+```
 
 ## Features
 

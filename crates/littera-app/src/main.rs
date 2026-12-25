@@ -48,7 +48,12 @@ fn cli_output_requested(args: &[String]) -> bool {
     args.iter().any(|a| {
         matches!(
             a.as_str(),
-            "-h" | "--help" | "-V" | "--version" | "--window-smoke"
+            "-h" | "--help"
+                | "-V"
+                | "--version"
+                | "--window-smoke"
+                | "--register-context-menu"
+                | "--unregister-context-menu"
         ) || a == "--screenshot"
             || a.starts_with("--screenshot=")
     })
@@ -63,25 +68,29 @@ USAGE:
   littera [OPTIONS] [-- <command> [args...]]
 
 OPTIONS:
-  --config PATH      config file (default: $LITTERA_CONFIG or the platform path)
-  --shell CMD        run CMD through the platform shell
-  --width N          window width in logical pixels (default 900)
-  --height N         window height in logical pixels (default 560)
-  --cols N           terminal columns (screenshot mode; window mode derives them)
-  --rows N           terminal rows (screenshot mode; window mode derives them)
-  --screenshot PATH  render offscreen to a PNG and exit (no window needed)
-  --delay MS         screenshot mode: time to wait for output (default 600)
-  --scroll N         screenshot mode: scroll the view N lines into history
-  --search TEXT      screenshot mode: open the search footer with TEXT
-  --hold             keep the window open after the command exits
-  --window-smoke     open the window, draw once and exit (CI smoke test)
-  -V, --version      show version
-  -h, --help         show this help
+  --config PATH              config file (default: $LITTERA_CONFIG or the platform path)
+  --cwd PATH                 initial working directory
+  --shell CMD                run CMD through the platform shell
+  --width N                  window width in logical pixels (default 900)
+  --height N                 window height in logical pixels (default 560)
+  --cols N                   terminal columns (screenshot mode; window mode derives them)
+  --rows N                   terminal rows (screenshot mode; window mode derives them)
+  --screenshot PATH          render offscreen to a PNG and exit (no window needed)
+  --delay MS                 screenshot mode: time to wait for output (default 600)
+  --scroll N                 screenshot mode: scroll the view N lines into history
+  --search TEXT              screenshot mode: open the search footer with TEXT
+  --hold                     keep the window open after the command exits
+  --window-smoke             open the window, draw once and exit (CI smoke test)
+  --register-context-menu    Windows: add 'Open in Littera' to Explorer right-click menu
+  --unregister-context-menu  Windows: remove 'Open in Littera' from Explorer menu
+  -V, --version              show version
+  -h, --help                 show this help
 ";
 
 #[derive(Clone, Debug)]
 pub struct Options {
     pub config: Option<PathBuf>,
+    pub cwd: Option<PathBuf>,
     pub command: Vec<String>,
     pub shell_cmd: Option<String>,
     pub width: u32,
@@ -100,6 +109,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             config: None,
+            cwd: None,
             command: Vec::new(),
             shell_cmd: None,
             width: 900,
@@ -142,7 +152,22 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Options, String
                 println!("littera {VERSION}");
                 std::process::exit(0);
             }
+            "--register-context-menu" => {
+                if let Err(e) = register_context_menu(true) {
+                    eprintln!("littera: {e}");
+                    std::process::exit(1);
+                }
+                std::process::exit(0);
+            }
+            "--unregister-context-menu" => {
+                if let Err(e) = register_context_menu(false) {
+                    eprintln!("littera: {e}");
+                    std::process::exit(1);
+                }
+                std::process::exit(0);
+            }
             "--config" => o.config = Some(PathBuf::from(value("--config")?)),
+            "--cwd" => o.cwd = Some(PathBuf::from(value("--cwd")?)),
             "--shell" => o.shell_cmd = Some(value("--shell")?),
             "--width" => {
                 o.width = value("--width")?
@@ -185,6 +210,8 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Options, String
             other => {
                 if let Some(v) = other.strip_prefix("--config=") {
                     o.config = Some(PathBuf::from(v));
+                } else if let Some(v) = other.strip_prefix("--cwd=") {
+                    o.cwd = Some(PathBuf::from(v));
                 } else if let Some(v) = other.strip_prefix("--shell=") {
                     o.shell_cmd = Some(v.to_string());
                 } else if let Some(v) = other.strip_prefix("--screenshot=") {
@@ -235,6 +262,12 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(dir) = &opts.cwd {
+        if let Err(e) = std::env::set_current_dir(dir) {
+            attach_console();
+            eprintln!("littera: cannot change directory to {}: {e}", dir.display());
+        }
+    }
 
     let config_path = opts
         .config
@@ -286,6 +319,55 @@ fn main() {
         eprintln!("littera: event loop error: {e}");
         std::process::exit(1);
     }
+}
+
+#[cfg(windows)]
+fn register_context_menu(enable: bool) -> Result<(), String> {
+    use std::process::Command;
+
+    let keys = [
+        r"HKCU\Software\Classes\Directory\Background\shell\Littera",
+        r"HKCU\Software\Classes\Directory\shell\Littera",
+    ];
+    if !enable {
+        for key in keys {
+            let _ = Command::new("reg").args(["delete", key, "/f"]).status();
+        }
+        println!("littera: removed 'Open in Littera' from Windows Explorer context menu");
+        return Ok(());
+    }
+
+    let exe =
+        std::env::current_exe().map_err(|e| format!("cannot locate littera executable: {e}"))?;
+    let exe_str = exe.to_string_lossy();
+    let icon = format!("{exe_str},0");
+    let cmd_bg = format!("\"{exe_str}\" --cwd \"%V\"");
+    let cmd_dir = format!("\"{exe_str}\" --cwd \"%V\"");
+
+    for (i, key) in keys.iter().enumerate() {
+        let cmd_key = format!("{key}\\command");
+        let cmd_val = if i == 0 { &cmd_bg } else { &cmd_dir };
+        for args in [
+            vec!["add", key, "/ve", "/d", "Open in Littera", "/f"],
+            vec!["add", key, "/v", "Icon", "/d", &icon, "/f"],
+            vec!["add", &cmd_key, "/ve", "/d", cmd_val, "/f"],
+        ] {
+            let status = Command::new("reg")
+                .args(&args)
+                .status()
+                .map_err(|e| format!("failed to run reg.exe: {e}"))?;
+            if !status.success() {
+                return Err(format!("reg.exe failed for {key}"));
+            }
+        }
+    }
+    println!("littera: added 'Open in Littera' to Windows Explorer context menu");
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn register_context_menu(_enable: bool) -> Result<(), String> {
+    Err("Windows Explorer context menu integration is only available on Windows".into())
 }
 
 #[cfg(test)]

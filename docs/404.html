@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>404 · littera</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="favicon.ico">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: radial-gradient(900px 500px at 50% 0%, #131b24 0%, #0b0e13 70%) #0b0e13;
+      color: #eef0e6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    .box { width: min(620px, 100%); }
+    p.term { margin: 0 0 18px; font-size: clamp(1.1rem, 2.6vw, 1.5rem); line-height: 1.5; }
+    .prompt { color: #57d7a0; }
+    .path { color: #82aaff; }
+    .err { color: #ffb86c; }
+    .caret {
+      display: inline-block; width: .6em; height: 1.05em; margin-left: 2px;
+      vertical-align: -0.15em; background: #57d7a0;
+      animation: blink 1.1s steps(1) infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+    a { color: #57d7a0; text-decoration: none; border-bottom: 1px solid rgba(87, 215, 160, .4); }
+    a:hover { border-bottom-color: #57d7a0; }
+    p.hint { margin: 0; color: #9aa6bb; font-size: .95rem; line-height: 1.6; }
+    @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
+  </style>
+</head>
+<body>
+  <main class="box">
+    <p class="term"><span class="prompt">~ $</span> cat <span class="path">this-page</span><br>
+    <span class="err">cat: this-page: No such file or directory</span><span class="caret" aria-hidden="true"></span></p>
+    <p class="hint">That address did not lead anywhere. <a href="/">Back to the shell</a> or read the source on <a href="https://github.com/somossoftgrama/littera">GitHub</a>.</p>
+  </main>
+</body>
+</html>

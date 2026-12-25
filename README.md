@@ -6,9 +6,9 @@ terminal actually use, instead of trying to include everything.
 
 ![littera terminal window](docs/images/hero.png)
 
-This is release **0.2.0**. The [releases page](../../releases) has prebuilt
-binaries for Linux (x86_64, aarch64) and Windows (x86_64): Linux needs glibc
-2.39 or newer, Windows needs DirectX 12 or OpenGL (GLES). See
+This is release **0.2.1**. The [releases page](../../releases) has prebuilt
+binaries for Linux (x86_64, aarch64), Windows (x86_64), and macOS (Universal DMG for Apple Silicon + Intel): Linux needs glibc
+2.39 or newer, Windows needs DirectX 12 or OpenGL (GLES), macOS needs macOS 12 Monterey or newer. See
 [RELEASE_NOTES.md](RELEASE_NOTES.md) for what is in the release.
 
 Website: <https://littera.softgrama.com/> (sources in `docs/`, deployed to Cloudflare Pages with `scripts/deploy-cloudflare.sh`).
@@ -20,12 +20,14 @@ verify it against `SHA256SUMS`, unpack it and run:
 
 ```sh
 # Linux (x86_64 or aarch64)
-tar -xzf littera-0.2.0-x86_64-unknown-linux-gnu.tar.gz
-cd littera-0.2.0-x86_64-unknown-linux-gnu
+tar -xzf littera-0.2.1-x86_64-unknown-linux-gnu.tar.gz
+cd littera-0.2.1-x86_64-unknown-linux-gnu
 ./littera
 ```
 
-On Windows, unzip `littera-0.2.0-x86_64-pc-windows-msvc.zip` and run `littera.exe`.
+On macOS, open `littera-0.2.1-universal-apple-darwin.dmg`, drag `Littera.app` into Applications, then right-click and select **Open** on first launch (ad-hoc code signature).
+
+On Windows, unzip `littera-0.2.1-x86_64-pc-windows-msvc.zip` and run `littera.exe`.
 To add **Open in Littera** to the Windows Explorer right-click menu (current user, no admin required):
 
 ```powershell

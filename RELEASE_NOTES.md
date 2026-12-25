@@ -1,6 +1,6 @@
-# littera 0.2.0
+# littera 0.2.1
 
-Color emoji RGBA atlas and Kitty Graphics Protocol release.
+macOS Universal DMG, native keyboard shortcuts, and performance release.
 
 ![littera terminal window](https://raw.githubusercontent.com/somossoftgrama/littera/main/docs/images/hero.png)
 
@@ -8,21 +8,23 @@ Color emoji RGBA atlas and Kitty Graphics Protocol release.
 
 | Platform | File | Requires |
 |---|---|---|
-| Linux x86_64 | `littera-0.2.0-x86_64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40...) |
-| Linux aarch64 | `littera-0.2.0-aarch64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer |
-| Windows 10/11 | `littera-0.2.0-x86_64-pc-windows-msvc.zip` | DirectX 12 or OpenGL (GLES) |
+| macOS (Universal) | `littera-0.2.1-universal-apple-darwin.dmg` | macOS 12 Monterey or newer (Apple Silicon M1-M4 + Intel x86_64) |
+| Linux x86_64 | `littera-0.2.1-x86_64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40...) |
+| Linux aarch64 | `littera-0.2.1-aarch64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer |
+| Windows 10/11 | `littera-0.2.1-x86_64-pc-windows-msvc.zip` | DirectX 12 or OpenGL (GLES) |
 
-Every release includes `SHA256SUMS` to verify the archives. Unpack and run `./littera` (or `littera.exe`). Each archive includes `README.md`, `LICENSE`, an English cross-platform `config.toml` example, and shell integration scripts under `contrib/shell-integration/`.
+Every release includes `SHA256SUMS` to verify the archives.
+- On macOS, open `littera-0.2.1-universal-apple-darwin.dmg`, drag `Littera.app` into Applications, then right-click and select **Open** on first launch (ad-hoc code signature).
+- On Linux and Windows, unpack and run `./littera` (or `littera.exe`).
 
-## What is new in 0.2.0
+## What is new in 0.2.1
 
-- **Full-color emoji (RGBA glyph atlas):** dedicated `Rgba8UnormSrgb` GPU atlas and `fs_color` fragment pipeline alongside the R8 monochrome text atlas, rendering color emoji fonts (`Segoe UI Emoji`, `Noto Color Emoji`, `Apple Color Emoji`) in full color with zero overhead for monochrome text.
-- **Kitty Graphics Protocol (`APC G ... ST`):**
-  - Direct transmissions (`t=d`) in RGBA (`f=32`), RGB (`f=24`) and PNG (`f=100`), with optional zlib decompression (`o=z`) and multi-chunk transfers (`m=1`/`m=0`).
-  - Actions: transmit (`a=t`), transmit and display (`a=T`), place (`a=p`) and delete (`a=d` with `a`/`A`/`i`/`I`/`c`/`C`), quiet response modes (`q=0|1|2`), and `C=1` cursor preservation.
-  - GPU texture caching and scrollback-anchored image placements that scroll cleanly with terminal history, with strict memory caps (64 images, 16 MiB max decoded image).
+- **macOS Universal DMG Support:** Universal binary packaging combining native Apple Silicon (`aarch64-apple-darwin`) and Intel 64-bit (`x86_64-apple-darwin`) architectures in a single drag-and-drop DMG installer.
+- **macOS Native Keybindings:** Full support for `Cmd` shortcuts (`Cmd+C`, `Cmd+V`, `Cmd+T`, `Cmd+W`, `Cmd+F`, `Cmd++`, `Cmd+-`, `Cmd+0`) matching macOS HIG.
+- **macOS System Integration:** Automatic fallback to SF Mono and Menlo system fonts, native Application Support configuration path (`~/Library/Application Support/littera/config.toml`), and proper windowing lifecycle.
+- **PTY Drop Safety:** Hardened process cleanup with bounded non-blocking reap loops on macOS and Unix to prevent kernel waitpid hangs.
 
 ## Verification
 
-- 488 automated tests on Linux CI (~481 on Windows), including GPU offscreen pixel verification for Kitty Graphics, `cargo fmt`, `cargo clippy`, and 25 screen comparisons against tmux.
+- Automated tests on Linux, Windows, and macOS 15 (Apple Silicon), including GPU offscreen pixel verification, `cargo fmt`, `cargo clippy`, and screen comparisons.
 - MIT licensed. Built by [Softgrama](https://softgrama.com).

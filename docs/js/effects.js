@@ -399,7 +399,7 @@
       {
         cls: 'dim',
         segs: [
-          { cls: 'accent', text: '  littera 0.2.0' },
+          { cls: 'accent', text: '  littera 0.2.1' },
           { cls: 'dim', text: '   gpu: wgpu (Vulkan/DX12)   binary 4.05 MB' }
         ]
       },

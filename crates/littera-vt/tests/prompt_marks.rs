@@ -22,7 +22,11 @@ fn mark_on_screen_without_history() {
     assert_eq!(t.history_len(), 0);
     assert_eq!(
         rows_of(&t),
-        vec![PromptMark { kind: b'A', row: 0, col: 0 }]
+        vec![PromptMark {
+            kind: b'A',
+            row: 0,
+            col: 0
+        }]
     );
     assert_eq!(t.row_text(t.row_abs(0).unwrap()), "$ ls");
     assert_eq!(t.row_text(t.row_abs(t.marks[0].row).unwrap()), "$ ls");
@@ -166,7 +170,11 @@ fn alt_modes_1047_and_47_also_clear_marks() {
         feed(&mut t, seq);
         assert!(t.is_alt());
         assert!(t.prompt_marks().is_empty());
-        let exit = if seq.contains("1047") { "\x1b[?1047l" } else { "\x1b[?47l" };
+        let exit = if seq.contains("1047") {
+            "\x1b[?1047l"
+        } else {
+            "\x1b[?47l"
+        };
         feed(&mut t, exit);
         assert!(!t.is_alt());
         assert!(t.prompt_marks().is_empty());
@@ -226,8 +234,7 @@ fn out_of_order_mark_is_inserted_sorted() {
     mark(&mut t, 'A');
     mark(&mut t, 'B');
     let marks = t.prompt_marks();
-    let pairs: Vec<(u8, usize, usize)> =
-        marks.iter().map(|m| (m.kind, m.row, m.col)).collect();
+    let pairs: Vec<(u8, usize, usize)> = marks.iter().map(|m| (m.kind, m.row, m.col)).collect();
     assert_eq!(pairs, vec![(b'A', 0, 0), (b'B', 0, 0), (b'D', 3, 1)]);
 }
 
@@ -261,7 +268,14 @@ fn reflow_resize_keeps_marks_sorted_and_in_bounds() {
         let marks = t.prompt_marks();
         assert!(!marks.is_empty(), "marks vanished at {}x{}", rows, cols);
         for m in marks {
-            assert!(m.row <= max_abs, "row {} > {} at {}x{}", m.row, max_abs, rows, cols);
+            assert!(
+                m.row <= max_abs,
+                "row {} > {} at {}x{}",
+                m.row,
+                max_abs,
+                rows,
+                cols
+            );
         }
         assert!(marks.windows(2).all(|w| w[0].row <= w[1].row));
     }

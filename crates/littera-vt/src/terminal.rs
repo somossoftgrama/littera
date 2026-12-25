@@ -63,8 +63,9 @@ struct SavedCursor {
     origin: bool,
     autowrap: bool,
     pending_wrap: bool,
-    visible: bool,
     shape: CursorShape,
+    charset: [u8; 4],
+    shift_out: bool,
 }
 
 impl Default for SavedCursor {
@@ -76,8 +77,9 @@ impl Default for SavedCursor {
             origin: false,
             autowrap: true,
             pending_wrap: false,
-            visible: true,
             shape: CursorShape::Block,
+            charset: [b'B'; 4],
+            shift_out: false,
         }
     }
 }
@@ -113,7 +115,8 @@ pub struct Terminal {
     alt: bool,
     pub cursor: Cursor,
     pub pen: Attrs,
-    saved: SavedCursor,
+    saved_primary: SavedCursor,
+    saved_alt: SavedCursor,
     pub modes: Modes,
     pub title: String,
     pub cwd: Option<String>,
@@ -152,7 +155,8 @@ impl Terminal {
             alt: false,
             cursor: Cursor::default(),
             pen: Attrs::default(),
-            saved: SavedCursor::default(),
+            saved_primary: SavedCursor::default(),
+            saved_alt: SavedCursor::default(),
             modes: Modes::default(),
             title: String::new(),
             cwd: None,
@@ -195,16 +199,27 @@ impl Terminal {
     }
 
     fn grid(&self) -> &Grid {
-        if self.alt { &self.alternate } else { &self.primary }
+        if self.alt {
+            &self.alternate
+        } else {
+            &self.primary
+        }
     }
 
     fn grid_mut(&mut self) -> &mut Grid {
-        if self.alt { &mut self.alternate } else { &mut self.primary }
+        if self.alt {
+            &mut self.alternate
+        } else {
+            &mut self.primary
+        }
     }
 
     /// Cell used by erase operations: background color only (BCE).
     fn erase_blank(&self) -> Cell {
-        Cell::blank(Attrs { bg: self.pen.bg, ..Attrs::default() })
+        Cell::blank(Attrs {
+            bg: self.pen.bg,
+            ..Attrs::default()
+        })
     }
 
     pub fn cell(&self, row: usize, col: usize) -> Cell {
@@ -245,7 +260,11 @@ impl Terminal {
             return;
         }
         let row = self.history_len().saturating_add(self.cursor.row);
-        let mark = PromptMark { kind, row, col: self.cursor.col };
+        let mark = PromptMark {
+            kind,
+            row,
+            col: self.cursor.col,
+        };
         let idx = self.marks.partition_point(|m| m.row <= row);
         self.marks.insert(idx, mark);
     }
@@ -302,7 +321,9 @@ impl Terminal {
             return None;
         }
         let history_len = self.history_len();
-        let abs = history_len.checked_sub(self.display_offset)?.checked_add(row)?;
+        let abs = history_len
+            .checked_sub(self.display_offset)?
+            .checked_add(row)?;
         if abs < history_len {
             self.primary.history.get(abs)
         } else {
@@ -358,12 +379,12 @@ impl Terminal {
     }
 
     fn intern_cluster(&mut self, s: String) -> u32 {
+        const MAX_CLUSTERS: usize = 16_384;
         if let Some(&id) = self.cluster_map.get(&s) {
             return id;
         }
-        if self.clusters.len() > 8192 {
-            // Bounded pool: drop the lookup table, keep going with duplicates.
-            self.cluster_map.clear();
+        if self.clusters.len() >= MAX_CLUSTERS {
+            return 0;
         }
         self.clusters.push(s.clone());
         let id = self.clusters.len() as u32;
@@ -372,11 +393,16 @@ impl Terminal {
     }
 
     fn map_charset(&self, c: char) -> char {
-        let set = if self.shift_out { self.charset[1] } else { self.charset[0] };
+        let set = if self.shift_out {
+            self.charset[1]
+        } else {
+            self.charset[0]
+        };
         if set == b'0' { dec_special(c) } else { c }
     }
 
     fn attach_combining(&mut self, c: char) {
+        const MAX_CLUSTER_CHARS: usize = 16;
         let (r, mut col) = if self.cursor.pending_wrap {
             (self.cursor.row, self.cursor.col)
         } else if self.cursor.col > 0 {
@@ -401,9 +427,20 @@ impl Terminal {
                 s
             }
         };
+        if s.chars().count() >= MAX_CLUSTER_CHARS {
+            return;
+        }
         s.push(c);
         let id = self.intern_cluster(s);
-        self.grid_mut().row_mut(r).set(col, Cell { cluster: id, ..cell });
+        if id != 0 {
+            self.grid_mut().row_mut(r).set(
+                col,
+                Cell {
+                    cluster: id,
+                    ..cell
+                },
+            );
+        }
     }
 
     /// Clear the halves of wide characters that a write would leave dangling.
@@ -413,14 +450,32 @@ impl Terminal {
         let cur = r.get(col);
         if cur.is_continuation() {
             if col > 0 {
-                r.set(col - 1, Cell::blank(Attrs { bg: cur.attrs.bg, ..Attrs::default() }));
+                r.set(
+                    col - 1,
+                    Cell::blank(Attrs {
+                        bg: cur.attrs.bg,
+                        ..Attrs::default()
+                    }),
+                );
             }
         } else if w == 1 && UnicodeWidthChar::width(cur.ch).unwrap_or(0) == 2 && col + 1 < cols {
-            r.set(col + 1, Cell::blank(Attrs { bg: cur.attrs.bg, ..Attrs::default() }));
+            r.set(
+                col + 1,
+                Cell::blank(Attrs {
+                    bg: cur.attrs.bg,
+                    ..Attrs::default()
+                }),
+            );
         }
         if col + w < cols && r.get(col + w).is_continuation() {
             let a = r.get(col + w).attrs;
-            r.set(col + w, Cell::blank(Attrs { bg: a.bg, ..Attrs::default() }));
+            r.set(
+                col + w,
+                Cell::blank(Attrs {
+                    bg: a.bg,
+                    ..Attrs::default()
+                }),
+            );
         }
     }
 
@@ -481,7 +536,14 @@ impl Terminal {
         }
         {
             let row = self.grid_mut().row_mut(r);
-            row.set(col, Cell { ch: c, attrs, cluster: 0 });
+            row.set(
+                col,
+                Cell {
+                    ch: c,
+                    attrs,
+                    cluster: 0,
+                },
+            );
             if w == 2 {
                 row.set(col + 1, Cell::continuation(attrs));
             }
@@ -509,7 +571,11 @@ impl Terminal {
     }
 
     fn home(&mut self) {
-        self.cursor.row = if self.modes.origin { self.grid().top } else { 0 };
+        self.cursor.row = if self.modes.origin {
+            self.grid().top
+        } else {
+            0
+        };
         self.cursor.col = 0;
         self.cursor.pending_wrap = false;
     }
@@ -518,10 +584,9 @@ impl Terminal {
         let rows = self.rows();
         let bottom = self.grid().bottom.min(rows - 1);
         self.cursor.pending_wrap = false;
-        if self.cursor.row >= bottom {
+        if self.cursor.row == bottom {
             self.scroll_screen_up(1);
-            self.cursor.row = bottom;
-        } else {
+        } else if self.cursor.row + 1 < rows {
             self.cursor.row += 1;
         }
     }
@@ -543,7 +608,8 @@ impl Terminal {
         } else {
             0
         };
-        let dropped = self.grid_mut().scroll_up(lines, push);
+        let blank = self.erase_blank();
+        let dropped = self.grid_mut().scroll_up_with(lines, push, blank);
         if dropped > 0 {
             self.shift_marks(dropped);
         }
@@ -556,7 +622,8 @@ impl Terminal {
         self.cursor.pending_wrap = false;
         let top = self.grid().top;
         if self.cursor.row == top {
-            self.grid_mut().scroll_down(1);
+            let blank = self.erase_blank();
+            self.grid_mut().scroll_down_with(1, blank);
         } else if self.cursor.row > 0 {
             self.cursor.row -= 1;
         }
@@ -572,7 +639,11 @@ impl Terminal {
     fn cursor_down(&mut self, n: usize) {
         let rows = self.rows();
         let bottom = self.grid().bottom.min(rows - 1);
-        let limit = if self.cursor.row <= bottom { bottom } else { rows - 1 };
+        let limit = if self.cursor.row <= bottom {
+            bottom
+        } else {
+            rows - 1
+        };
         self.cursor.row = (self.cursor.row + n).min(limit);
         self.cursor.pending_wrap = false;
     }
@@ -662,7 +733,12 @@ impl Terminal {
                 }
             }
             3 => {
+                let cleared = self.primary.history.len();
                 self.primary.history.clear();
+                if cleared > 0 {
+                    self.shift_marks(cleared);
+                }
+                self.display_offset = 0;
             }
             _ => {}
         }
@@ -684,28 +760,39 @@ impl Terminal {
     // ------------------------------------------------------------ cursor save
 
     fn save_cursor(&mut self) {
-        self.saved = SavedCursor {
+        let snap = SavedCursor {
             row: self.cursor.row,
             col: self.cursor.col,
             pen: self.pen,
             origin: self.modes.origin,
             autowrap: self.modes.autowrap,
             pending_wrap: self.cursor.pending_wrap,
-            visible: self.cursor.visible,
             shape: self.cursor.shape,
+            charset: self.charset,
+            shift_out: self.shift_out,
         };
+        if self.alt {
+            self.saved_alt = snap;
+        } else {
+            self.saved_primary = snap;
+        }
     }
 
     fn restore_cursor(&mut self) {
-        let s = self.saved.clone();
+        let s = if self.alt {
+            self.saved_alt.clone()
+        } else {
+            self.saved_primary.clone()
+        };
         self.cursor.row = s.row;
         self.cursor.col = s.col;
         self.cursor.pending_wrap = s.pending_wrap;
-        self.cursor.visible = s.visible;
         self.cursor.shape = s.shape;
         self.pen = s.pen;
         self.modes.origin = s.origin;
         self.modes.autowrap = s.autowrap;
+        self.charset = s.charset;
+        self.shift_out = s.shift_out;
         self.clamp_cursor();
     }
 
@@ -743,7 +830,8 @@ impl Terminal {
         self.alt = false;
         self.modes = Modes::default();
         self.pen = Attrs::default();
-        self.saved = SavedCursor::default();
+        self.saved_primary = SavedCursor::default();
+        self.saved_alt = SavedCursor::default();
         self.cursor = Cursor::default();
         self.charset = [b'B'; 4];
         self.shift_out = false;
@@ -778,32 +866,40 @@ impl Terminal {
         let rows = rows.max(1);
         let cols = cols.max(1);
         let saved_pending = self.cursor.pending_wrap;
-        let mut dropped = 0usize;
-        if self.alt {
+        let dropped = if self.alt {
             // Alternate screen keeps the simple truncate/pad behaviour; the
             // primary buffer still reflows underneath so leaving alt shows it
             // laid out for the new width.
             let (_, trimmed) = self.primary.reflow_resize(rows, cols, None);
-            dropped = trimmed;
             self.alternate.resize(rows, cols);
             self.cursor.row = self.cursor.row.min(rows - 1);
             self.cursor.col = self.cursor.col.min(cols - 1);
             self.cursor.pending_wrap = false;
+            trimmed
         } else {
-            let (mapped, trimmed) = self
-                .primary
-                .reflow_resize(rows, cols, Some((self.cursor.row, self.cursor.col)));
-            dropped = trimmed;
+            let (mapped, trimmed) =
+                self.primary
+                    .reflow_resize(rows, cols, Some((self.cursor.row, self.cursor.col)));
             self.alternate.resize(rows, cols);
             if let Some((row, col, pending)) = mapped {
                 self.cursor.row = row;
                 self.cursor.col = col;
-                self.cursor.pending_wrap =
-                    pending || (saved_pending && col == cols - 1);
+                self.cursor.pending_wrap = pending || (saved_pending && col == cols - 1);
             } else {
                 self.cursor.row = self.cursor.row.min(rows - 1);
                 self.cursor.col = self.cursor.col.min(cols - 1);
                 self.cursor.pending_wrap = false;
+            }
+            trimmed
+        };
+        for saved in [&mut self.saved_primary, &mut self.saved_alt] {
+            if saved.row >= rows {
+                saved.row = rows - 1;
+                saved.pending_wrap = false;
+            }
+            if saved.col >= cols {
+                saved.col = cols - 1;
+                saved.pending_wrap = false;
             }
         }
         // Reflow rewraps lines so a mark keeps its absolute line (it may point
@@ -839,11 +935,19 @@ impl Terminal {
     }
 
     pub fn screen_lines(&self) -> Vec<String> {
-        self.grid().rows.iter().map(|r| self.row_text(r).trim_end().to_string()).collect()
+        self.grid()
+            .rows
+            .iter()
+            .map(|r| self.row_text(r).trim_end().to_string())
+            .collect()
     }
 
     pub fn history_lines(&self) -> Vec<String> {
-        self.primary.history.iter().map(|r| self.row_text(r).trim_end().to_string()).collect()
+        self.primary
+            .history
+            .iter()
+            .map(|r| self.row_text(r).trim_end().to_string())
+            .collect()
     }
 
     pub fn all_lines(&self) -> Vec<String> {
@@ -1078,7 +1182,10 @@ impl Terminal {
 
 impl Terminal {
     fn set_mode(&mut self, params: &Params, enable: bool, private: bool) {
-        let vals: Vec<u16> = params.iter().map(|s| s.first().copied().unwrap_or(0)).collect();
+        let vals: Vec<u16> = params
+            .iter()
+            .map(|s| s.first().copied().unwrap_or(0))
+            .collect();
         if private {
             for v in vals {
                 match v {
@@ -1095,10 +1202,26 @@ impl Terminal {
                     }
                     47 => self.switch_alt(enable, false),
                     1000 => {
-                        self.modes.mouse = if enable { MouseMode::Click } else { MouseMode::None }
+                        self.modes.mouse = if enable {
+                            MouseMode::Click
+                        } else {
+                            MouseMode::None
+                        }
                     }
-                    1002 => self.modes.mouse = if enable { MouseMode::Drag } else { MouseMode::None },
-                    1003 => self.modes.mouse = if enable { MouseMode::Move } else { MouseMode::None },
+                    1002 => {
+                        self.modes.mouse = if enable {
+                            MouseMode::Drag
+                        } else {
+                            MouseMode::None
+                        }
+                    }
+                    1003 => {
+                        self.modes.mouse = if enable {
+                            MouseMode::Move
+                        } else {
+                            MouseMode::None
+                        }
+                    }
                     1004 => self.modes.focus = enable,
                     1006 => self.modes.mouse_sgr = enable,
                     1007 => self.modes.alt_scroll = enable,
@@ -1258,17 +1381,47 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+fn is_local_host(host: &str) -> bool {
+    if host.is_empty() || host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" {
+        return true;
+    }
+    for var in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(local) = std::env::var(var) {
+            if !local.is_empty() && host.eq_ignore_ascii_case(local.trim()) {
+                return true;
+            }
+        }
+    }
+    #[cfg(unix)]
+    if let Ok(local) = std::fs::read_to_string("/etc/hostname") {
+        let local = local.trim();
+        if !local.is_empty() && host.eq_ignore_ascii_case(local) {
+            return true;
+        }
+    }
+    false
+}
+
 fn parse_cwd(bytes: &[u8]) -> Option<String> {
     let s = std::str::from_utf8(bytes).ok()?;
     let rest = s.strip_prefix("file://")?;
-    // file://host/path; the host is whatever the shell says (often the real
-    // hostname), so only the path matters.
-    let (_host, path) = match rest.find('/') {
+    let (host, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => return None,
     };
+    if !is_local_host(host) {
+        return None;
+    }
     let path = percent_decode(path);
-    if path.is_empty() { None } else { Some(path) }
+    if path.is_empty()
+        || path.contains('\0')
+        || path.starts_with("//")
+        || path.starts_with("\\\\")
+        || path.contains("\\\\")
+    {
+        return None;
+    }
+    Some(path)
 }
 
 fn parse_x_color(s: &[u8]) -> Option<(u8, u8, u8)> {
@@ -1308,7 +1461,12 @@ fn parse_color_spec(s: &[u8]) -> Option<Color> {
 }
 
 fn parse_index(s: &[u8]) -> Option<usize> {
-    std::str::from_utf8(s).ok()?.trim().parse::<usize>().ok().filter(|&i| i < 256)
+    std::str::from_utf8(s)
+        .ok()?
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|&i| i < 256)
 }
 
 fn decode_base64(input: &[u8]) -> Vec<u8> {
@@ -1353,10 +1511,32 @@ fn decode_base64(input: &[u8]) -> Vec<u8> {
     out
 }
 
+fn join_osc_params(params: &[&[u8]], from: usize) -> Vec<u8> {
+    let Some(slice) = params.get(from..) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (i, part) in slice.iter().enumerate() {
+        if i > 0 {
+            out.push(b';');
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
 impl Terminal {
     fn intern_link(&mut self, uri: String) -> u32 {
+        const MAX_LINKS: usize = 4096;
+        const MAX_LINK_BYTES: usize = 4096;
+        if uri.len() > MAX_LINK_BYTES {
+            return 0;
+        }
         if let Some(&id) = self.link_map.get(&uri) {
             return id;
+        }
+        if self.hyperlinks.len() >= MAX_LINKS {
+            return 0;
         }
         self.hyperlinks.push(uri.clone());
         let id = self.hyperlinks.len() as u32;
@@ -1365,18 +1545,22 @@ impl Terminal {
     }
 
     fn osc8(&mut self, params: &[&[u8]]) {
-        let uri = params.get(2).copied().unwrap_or(b"");
+        let uri = join_osc_params(params, 2);
         if uri.is_empty() {
             self.pen.hyperlink = 0;
         } else {
-            let uri = String::from_utf8_lossy(uri).to_string();
+            let uri = String::from_utf8_lossy(&uri).to_string();
             let id = self.intern_link(uri);
             self.pen.hyperlink = id;
         }
     }
 
     fn osc52(&mut self, params: &[&[u8]]) {
-        let selection = params.get(1).and_then(|s| s.first()).copied().unwrap_or(b'c') as char;
+        let selection = params
+            .get(1)
+            .and_then(|s| s.first())
+            .copied()
+            .unwrap_or(b'c') as char;
         let data = params.get(2).copied().unwrap_or(b"");
         if data.is_empty() {
             return;
@@ -1385,7 +1569,10 @@ impl Terminal {
         if decoded.len() > 8 * 1024 * 1024 {
             return;
         }
-        self.clipboard = Some(ClipboardReq { selection, data: decoded });
+        self.clipboard = Some(ClipboardReq {
+            selection,
+            data: decoded,
+        });
     }
 
     fn osc_color(&mut self, which: u32, params: &[&[u8]]) {
@@ -1424,9 +1611,8 @@ impl Terminal {
                     crate::color::ColorKind::Indexed => crate::color::indexed_rgb(c.index()),
                     crate::color::ColorKind::Default => (0xd0, 0xd0, 0xd0),
                 };
-                let s = format!(
-                    "\x1b]4;{idx};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}\x1b\\"
-                );
+                let s =
+                    format!("\x1b]4;{idx};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}\x1b\\");
                 self.respond(s.as_bytes());
             } else if let Some(c) = parse_color_spec(spec) {
                 self.palette[idx] = Some(c);
@@ -1450,24 +1636,34 @@ impl Terminal {
 
     fn osc_dispatch_impl(&mut self, params: &[&[u8]]) {
         let Some(first) = params.first() else { return };
-        let num = std::str::from_utf8(first).ok().and_then(|s| s.parse::<u32>().ok());
+        let num = std::str::from_utf8(first)
+            .ok()
+            .and_then(|s| s.parse::<u32>().ok());
         let Some(num) = num else { return };
         match num {
             0 | 2 => {
-                if let Some(t) = params.get(1) {
-                    self.title = sanitize_title(t);
+                if params.len() > 1 {
+                    let raw = join_osc_params(params, 1);
+                    self.title = sanitize_title(&raw);
                 }
             }
             4 => self.osc_palette(params),
             7 => {
-                if let Some(p) = params.get(1) {
-                    self.cwd = parse_cwd(p);
+                if params.len() > 1 {
+                    let raw = join_osc_params(params, 1);
+                    self.cwd = parse_cwd(&raw);
                 }
             }
             8 => self.osc8(params),
             9 => {
-                if let Some(p) = params.last() {
-                    self.notify = Some(String::from_utf8_lossy(p).to_string());
+                // OSC 9;4;... is the Windows Terminal / ConEmu progress bar;
+                // ignore it instead of turning it into a notification.
+                if params.get(1) == Some(&b"4".as_slice()) {
+                    return;
+                }
+                if params.len() > 1 {
+                    let raw = join_osc_params(params, 1);
+                    self.notify = Some(String::from_utf8_lossy(&raw).to_string());
                 }
             }
             10 | 11 | 12 => self.osc_color(num, params),
@@ -1483,7 +1679,10 @@ impl Terminal {
             }
             777 => {
                 // 777;notify;title;body
-                if let Some(p) = params.get(3).or_else(|| params.get(2)) {
+                if params.len() >= 4 {
+                    let raw = join_osc_params(params, 3);
+                    self.notify = Some(String::from_utf8_lossy(&raw).to_string());
+                } else if let Some(p) = params.get(2) {
                     self.notify = Some(String::from_utf8_lossy(p).to_string());
                 }
             }
@@ -1509,7 +1708,12 @@ impl Perform for Terminal {
         }
         let inter = intermediates.first().copied().unwrap_or(0);
         let p = |i: usize| -> u16 {
-            params.iter().nth(i).and_then(|s| s.first()).copied().unwrap_or(0)
+            params
+                .iter()
+                .nth(i)
+                .and_then(|s| s.first())
+                .copied()
+                .unwrap_or(0)
         };
         let p_or = |i: usize, d: u16| -> u16 {
             match p(i) {
@@ -1570,6 +1774,20 @@ impl Perform for Terminal {
             _ => {}
         }
 
+        // Reject any unhandled intermediate/private-prefix byte so private
+        // sequences such as `CSI >4;2m` (modifyOtherKeys) are never executed
+        // as public SGR or cursor commands.
+        if !intermediates.is_empty() {
+            if intermediates == b"?" {
+                match action {
+                    'h' => self.set_mode(params, true, true),
+                    'l' => self.set_mode(params, false, true),
+                    _ => {}
+                }
+            }
+            return;
+        }
+
         match action {
             'A' => self.cursor_up(n(0)),
             'B' => self.cursor_down(n(0)),
@@ -1596,13 +1814,15 @@ impl Perform for Terminal {
             'K' => self.erase_line(p(0)),
             'L' => {
                 let (r, lines) = (self.cursor.row, n(0));
-                self.grid_mut().insert_lines(r, lines);
+                let blank = self.erase_blank();
+                self.grid_mut().insert_lines_with(r, lines, blank);
                 self.cursor.col = 0;
                 self.cursor.pending_wrap = false;
             }
             'M' => {
                 let (r, lines) = (self.cursor.row, n(0));
-                self.grid_mut().delete_lines(r, lines);
+                let blank = self.erase_blank();
+                self.grid_mut().delete_lines_with(r, lines, blank);
                 self.cursor.col = 0;
                 self.cursor.pending_wrap = false;
             }
@@ -1617,13 +1837,15 @@ impl Perform for Terminal {
             }
             'T' => {
                 let lines = n(0);
-                self.grid_mut().scroll_down(lines);
+                let blank = self.erase_blank();
+                self.grid_mut().scroll_down_with(lines, blank);
             }
             'X' => {
                 let (r, c, count) = (self.cursor.row, self.cursor.col, n(0));
                 let cols = self.cols();
                 let blank = self.erase_blank();
-                self.grid_mut().erase_cells(r, c, (c + count).min(cols), blank);
+                self.grid_mut()
+                    .erase_cells(r, c, (c + count).min(cols), blank);
             }
             'Z' => self.tab_backward(n(0)),
             '@' => {
@@ -1788,7 +2010,14 @@ impl Terminal {
         let attrs = self.pen;
         self.clear_wide_overlap(r, col, w);
         let row = self.grid_mut().row_mut(r);
-        row.set(col, Cell { ch: c, attrs, cluster: 0 });
+        row.set(
+            col,
+            Cell {
+                ch: c,
+                attrs,
+                cluster: 0,
+            },
+        );
         if w == 2 {
             row.set(col + 1, Cell::continuation(attrs));
         }

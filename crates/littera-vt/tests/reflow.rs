@@ -272,8 +272,7 @@ fn reflow_property_random_text() {
         let input = lines.join("\r\n");
         feed(&mut t, &input);
 
-        let mut expected: Vec<String> =
-            lines.iter().map(|l| l.trim_end().to_string()).collect();
+        let mut expected: Vec<String> = lines.iter().map(|l| l.trim_end().to_string()).collect();
         while expected.last().is_some_and(|s| s.is_empty()) {
             expected.pop();
         }

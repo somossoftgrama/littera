@@ -190,17 +190,11 @@ fn display_row_across_history_and_screen_boundary() {
 fn display_cursor_none_with_offset() {
     let mut t = term(3, 10);
     numbered_lines(&mut t, 6);
-    assert_eq!(
-        t.display_cursor(),
-        Some((t.cursor.row, t.cursor.col))
-    );
+    assert_eq!(t.display_cursor(), Some((t.cursor.row, t.cursor.col)));
     assert!(t.scroll_display(1));
     assert_eq!(t.display_cursor(), None);
     assert!(t.scroll_display(-1));
-    assert_eq!(
-        t.display_cursor(),
-        Some((t.cursor.row, t.cursor.col))
-    );
+    assert_eq!(t.display_cursor(), Some((t.cursor.row, t.cursor.col)));
 }
 
 #[test]
@@ -285,25 +279,16 @@ fn osc4_queries_palette_entries() {
     let _ = t.take_responses();
 
     feed(&mut t, "\x1b]4;1;?\x1b\\");
-    assert_eq!(
-        responses(&mut t),
-        "\x1b]4;1;rgb:ffff/0000/8080\x1b\\"
-    );
+    assert_eq!(responses(&mut t), "\x1b]4;1;rgb:ffff/0000/8080\x1b\\");
 
     // An untouched entry reports the built-in xterm palette color.
     feed(&mut t, "\x1b]4;3;?\x1b\\");
-    assert_eq!(
-        responses(&mut t),
-        "\x1b]4;3;rgb:cdcd/cdcd/0000\x1b\\"
-    );
+    assert_eq!(responses(&mut t), "\x1b]4;3;rgb:cdcd/cdcd/0000\x1b\\");
 
     // Query and set pairs can be mixed in one OSC.
     feed(&mut t, "\x1b]4;2;#102030;1;?\x1b\\");
     assert_eq!(t.palette_color(2), Some(Color::rgb(0x10, 0x20, 0x30)));
-    assert_eq!(
-        responses(&mut t),
-        "\x1b]4;1;rgb:ffff/0000/8080\x1b\\"
-    );
+    assert_eq!(responses(&mut t), "\x1b]4;1;rgb:ffff/0000/8080\x1b\\");
 }
 
 #[test]

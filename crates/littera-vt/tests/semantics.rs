@@ -382,15 +382,103 @@ fn cursor_shape_sequence() {
 #[test]
 fn osc_title_and_cwd() {
     let mut t = term(2, 4);
-    feed(&mut t, "\x1b]0;hola mundo\x07");
-    assert_eq!(t.title, "hola mundo");
+    feed(&mut t, "\x1b]0;hola;mundo\x07");
+    assert_eq!(t.title, "hola;mundo");
     feed(&mut t, "\x1b]2;otro\x1b\\");
     assert_eq!(t.title, "otro");
-    feed(&mut t, "\x1b]7;file://host/home/user/mi%20carpeta\x07");
+    feed(&mut t, "\x1b]7;file:///home/user/mi%20carpeta\x07");
     assert_eq!(t.cwd.as_deref(), Some("/home/user/mi carpeta"));
-    // Any host string is accepted; only the path matters.
-    feed(&mut t, "\x1b]7;file://remote/elsewhere\x07");
-    assert_eq!(t.cwd.as_deref(), Some("/elsewhere"));
+    feed(&mut t, "\x1b]7;file://localhost/tmp/ok\x07");
+    assert_eq!(t.cwd.as_deref(), Some("/tmp/ok"));
+    // Remote hosts and UNC paths are rejected.
+    feed(&mut t, "\x1b]7;file://remote.example/elsewhere\x07");
+    assert_eq!(t.cwd, None);
+    feed(&mut t, "\x1b]7;file:////server/share\x07");
+    assert_eq!(t.cwd, None);
+    feed(&mut t, "\x1b]7;file://localhost/%5C%5Cserver%5Cshare\x07");
+    assert_eq!(t.cwd, None);
+}
+
+#[test]
+fn private_csi_intermediates_are_not_treated_as_public_sgr() {
+    let mut t = term(2, 6);
+    // Vim sends CSI >4;2m (modifyOtherKeys); it must not enable underline or dim.
+    feed(&mut t, "\x1b[>4;2mA");
+    let a = t.cell(0, 0).attrs;
+    assert_eq!(a.flags, 0);
+}
+
+#[test]
+fn linefeed_below_scroll_region_does_not_scroll_region() {
+    let mut t = term(5, 4);
+    feed(&mut t, "0\r\n1\r\n2\r\n3\r\n4");
+    // Region is rows 2..3 (1-based), cursor moved to row 4 (below region).
+    feed(&mut t, "\x1b[2;3r\x1b[4;1H\n");
+    assert_eq!(t.cursor.row, 4);
+    assert_eq!(t.cell(1, 0).ch, '1');
+    assert_eq!(t.cell(2, 0).ch, '2');
+}
+
+#[test]
+fn decsc_decrc_is_per_screen_preserves_charset_and_not_visibility() {
+    let mut t = term(4, 10);
+    // Select DEC line drawing on primary, save cursor, enter alt screen,
+    // save a different cursor there, hide cursor, exit alt screen.
+    feed(
+        &mut t,
+        "\x1b(0\x1b[2;3H\x1b[?1049h\x1b[4;8H\x1b7\x1b[?25l\x1b[?1049l",
+    );
+    assert_eq!((t.cursor.row, t.cursor.col), (1, 2));
+    // Visibility must remain hidden (DECRC does not restore DECTCEM).
+    assert!(!t.cursor.visible);
+    // DEC line drawing charset was restored ('q' -> horizontal line '─').
+    feed(&mut t, "q");
+    assert_eq!(t.cell(1, 2).ch, '─');
+}
+
+#[test]
+fn erase_to_eol_clears_wrapped_flag() {
+    let mut t = term(2, 4);
+    feed(&mut t, "abcdef");
+    assert!(t.row_abs(0).unwrap().wrapped);
+    feed(&mut t, "\x1b[1;2H\x1b[0K");
+    assert!(!t.row_abs(0).unwrap().wrapped);
+}
+
+#[test]
+fn ed3_shifts_prompt_marks_and_resets_display_offset() {
+    let mut t = Terminal::with_history(2, 6, 50);
+    feed(&mut t, "\x1b]133;A\x07l1\r\nl2\r\nl3\r\n\x1b]133;A\x07l4");
+    assert!(t.history_len() >= 2);
+    t.scroll_display(1);
+    assert_eq!(t.display_offset(), 1);
+    feed(&mut t, "\x1b[3J");
+    assert_eq!(t.history_len(), 0);
+    assert_eq!(t.display_offset(), 0);
+    assert!(t.marks.iter().all(|m| m.row < t.rows()));
+}
+
+#[test]
+fn osc_rejoins_semicolons_and_ignores_progress_9_4() {
+    let mut t = term(2, 10);
+    feed(&mut t, "\x1b]8;;https://a.test/p;q=1\x07X\x1b]8;;\x07");
+    let id = t.cell(0, 0).attrs.hyperlink;
+    assert_eq!(t.hyperlinks[(id - 1) as usize], "https://a.test/p;q=1");
+
+    feed(&mut t, "\x1b]9;4;1;50\x07");
+    assert_eq!(t.notify, None);
+
+    feed(&mut t, "\x1b]9;part1;part2\x07");
+    assert_eq!(t.notify.as_deref(), Some("part1;part2"));
+}
+
+#[test]
+fn scroll_and_insert_lines_use_current_background() {
+    let mut t = term(3, 4);
+    feed(&mut t, "\x1b[41m\x1b[1;1H\x1b[1L");
+    assert_eq!(t.cell(0, 0).attrs.bg, Color::indexed(1));
+    feed(&mut t, "\x1b[42m\x1b[1S");
+    assert_eq!(t.cell(2, 0).attrs.bg, Color::indexed(2));
 }
 
 #[test]
@@ -405,7 +493,10 @@ fn osc52_clipboard() {
 #[test]
 fn osc8_hyperlinks_attach_to_cells() {
     let mut t = term(1, 10);
-    feed(&mut t, "\x1b]8;;https://littera.dev\x1b\\link\x1b]8;;\x1b\\!");
+    feed(
+        &mut t,
+        "\x1b]8;;https://littera.dev\x1b\\link\x1b]8;;\x1b\\!",
+    );
     let id = t.cell(0, 0).attrs.hyperlink;
     assert_ne!(id, 0);
     assert_eq!(t.hyperlinks[(id - 1) as usize], "https://littera.dev");
@@ -416,7 +507,10 @@ fn osc8_hyperlinks_attach_to_cells() {
 #[test]
 fn osc133_marks() {
     let mut t = term(3, 10);
-    feed(&mut t, "\x1b]133;A\x07$ ls\r\n\x1b]133;B\x07\x1b]133;C\x07out\r\n\x1b]133;D;0\x07");
+    feed(
+        &mut t,
+        "\x1b]133;A\x07$ ls\r\n\x1b]133;B\x07\x1b]133;C\x07out\r\n\x1b]133;D;0\x07",
+    );
     let kinds: Vec<u8> = t.marks.iter().map(|m| m.kind).collect();
     assert_eq!(kinds, b"ABCD");
     assert_eq!(t.marks[0].row, 0);
@@ -485,7 +579,10 @@ fn kitty_keyboard_push_pop() {
 #[test]
 fn mode_flags_are_tracked() {
     let mut t = term(2, 4);
-    feed(&mut t, "\x1b[?1h\x1b[?2004h\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?2026h\x1b[?2027h");
+    feed(
+        &mut t,
+        "\x1b[?1h\x1b[?2004h\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?2026h\x1b[?2027h",
+    );
     assert!(t.modes.app_cursor);
     assert!(t.modes.bracketed_paste);
     assert_eq!(t.modes.mouse, littera_vt::MouseMode::Drag);
@@ -551,7 +648,10 @@ fn resize_keeps_content_and_clamps_cursor() {
 #[test]
 fn invalid_sequences_do_not_crash() {
     let mut t = term(3, 5);
-    feed(&mut t, "\x1b[999;999H\x1b[999A\x1b[999@\x1b[;;;m\x1b]8;;\x1b\\\x1bPqignored\x1b\\ok");
+    feed(
+        &mut t,
+        "\x1b[999;999H\x1b[999A\x1b[999@\x1b[;;;m\x1b]8;;\x1b\\\x1bPqignored\x1b\\ok",
+    );
     assert_eq!(t.cell(2, 0).ch, ' ');
     assert!(lines(&t).join("").contains("ok"));
 }

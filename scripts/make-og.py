@@ -31,7 +31,7 @@ URL_COLOR = (138, 146, 160)
 
 # Left column may use up to PANEL_LEFT - TEXT_GUTTER; the showcase panel starts
 # at PANEL_LEFT and is clipped by the right edge of the card.
-PANEL_LEFT = 640
+PANEL_LEFT = 710
 TEXT_LIMIT = PANEL_LEFT - 24
 
 # Showcase geometry: source crop (keeps the built-in glow), scale, and the
@@ -39,7 +39,7 @@ TEXT_LIMIT = PANEL_LEFT - 24
 # x=175, y=195 (top) and y=760 (bottom).
 SHOWCASE_CROP = (50, 70, 1450, 900)
 SHOWCASE_SCALE = 0.66
-SHOWCASE_PANEL_X = 640
+SHOWCASE_PANEL_X = 710
 SHOWCASE_PANEL_CENTER_Y = 315
 
 
